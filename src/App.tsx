@@ -1,43 +1,16 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import rough from "roughjs";
-import type { Drawable } from "roughjs/bin/core";
 import getStroke from "perfect-freehand";
 import type { RoughCanvas } from "roughjs/bin/canvas";
-
-type Tool = "selection" | "line" | "rectangle" | "pencil" | "text";
-type ShapeType = "line" | "rectangle" | "pencil" | "text";
-type Position = "tl" | "tr" | "bl" | "br" | "start" | "end" | "inside";
-type Action = "none" | "drawing" | "moving" | "resizing" | "writing" | "panning";
-type Point = { x: number; y: number };
-type LineOrRectangle = {
-  id: number;
-  type: "line" | "rectangle";
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  roughElement: Drawable;
-};
-type PencilShape = {
-  id: number;
-  type: "pencil";
-  points: Point[];
-};
-type TextShape = {
-  id: number;
-  type: "text";
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  text: string;
-};
-type Shape = LineOrRectangle | PencilShape | TextShape;
-type SelectedShape = Shape & {
-  position: Position | null;
-  offsetX: number;
-  offsetY: number;
-};
+import type { Tool, ShapeType, Action, Shape, SelectedShape } from "./types/canvas";
+import { useHistory } from "./hooks/useHistory";
+import { usePressedKeys, hasCtrlOrCmd } from "./hooks/usePressedKey";
+import {
+  getElementAtPosition,
+  adjustElementCoordinates,
+  cursorForPosition,
+  resizedCoordinates,
+} from "./utils/geometry";
 
 const generator = rough.generator();
 const LINE_HEIGHT = 28;
@@ -67,162 +40,6 @@ function createElement(
       throw new Error(`Type of tool not recognised:${type}`);
   }
 }
-
-const nearPoint = (
-  x: number,
-  y: number,
-  x1: number,
-  y1: number,
-  name: Position,
-) => {
-  return Math.abs(x - x1) < 5 && Math.abs(y - y1) < 5 ? name : null;
-};
-
-const onLine = (x1: number, y1: number, x2: number, y2: number, x: number, y: number, maxDistance = 1) => {
-  const a = { x: x1, y: y1 };
-  const b = { x: x2, y: y2 };
-  const c = { x, y };
-  const offset = distance(a, b) - (distance(a, c) + distance(b, c));
-  return Math.abs(offset) < maxDistance ? "inside" : null;
-}
-
-const positionWithinElement = (x: number, y: number, element: Shape) => {
-  switch (element.type) {
-    case "line": {
-      const { x1, y1, x2, y2 } = element;
-      const on = onLine(x1, y1, x2, y2, x, y);
-      const start = nearPoint(x, y, x1, y1, "start");
-      const end = nearPoint(x, y, x2, y2, "end");
-      return start || end || on;
-    }
-    case "rectangle": {
-      const { x1, y1, x2, y2 } = element;
-      const topLeft = nearPoint(x, y, x1, y1, "tl");
-      const topRight = nearPoint(x, y, x2, y1, "tr");
-      const bottomLeft = nearPoint(x, y, x1, y2, "bl");
-      const bottomRight = nearPoint(x, y, x2, y2, "br");
-      const inside = x >= x1 && x <= x2 && y >= y1 && y <= y2 ? "inside" : null;
-      return topLeft || topRight || bottomLeft || bottomRight || inside;
-    }
-    case "pencil": {
-      if (element.points.length === 1) {
-        const dot = element.points[0];
-        const dotRadius = 9;
-
-        return distance(dot, { x, y }) <= dotRadius
-          ? "inside"
-          : null;
-      }
-      const betweenAnyPoint = element.points.some((point, index) => {
-        const nextPoint = element.points[index + 1]
-        if (!nextPoint) return false;
-        return onLine(point.x, point.y, nextPoint.x, nextPoint.y, x, y, 5) != null
-      });
-      return betweenAnyPoint ? "inside" : null
-    }
-    case "text": {
-      const { x1, y1, x2, y2 } = element;
-      return x >= x1 && x <= x2 && y >= y1 && y <= y2 ? "inside" : null;
-    }
-    default:
-      throw new Error("Type of tool not recognised");
-  }
-};
-
-const distance = (a: Point, b: Point) =>
-  Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2));
-
-const getElementAtPosition = (x: number, y: number, elements: Shape[]) => {
-  return elements
-    .map((element) => ({
-      ...element,
-      position: positionWithinElement(x, y, element),
-    }))
-    .findLast((element) => element.position !== null);
-};
-
-const adjustElementCoordinates = (element: LineOrRectangle) => {
-  const { type, x1, y1, x2, y2 } = element;
-  if (type === "rectangle") {
-    const minX = Math.min(x1, x2);
-    const maxX = Math.max(x1, x2);
-    const minY = Math.min(y1, y2);
-    const maxY = Math.max(y1, y2);
-    return { x1: minX, y1: minY, x2: maxX, y2: maxY };
-  } else {
-    if (x1 < x2 || (x1 === x2 && y1 < y2)) {
-      return { x1, y1, x2, y2 };
-    } else {
-      return { x1: x2, y1: y2, x2: x1, y2: y1 };
-    }
-  }
-};
-
-const cursorForPosition = (position: Position | null) => {
-  switch (position) {
-    case "tl":
-    case "br":
-    case "start":
-    case "end":
-      return "nwse-resize";
-    case "tr":
-    case "bl":
-      return "nesw-resize";
-    default:
-      return "move";
-  }
-};
-
-const resizedCoordinates = (
-  clientX: number,
-  clientY: number,
-  position: Position | null,
-  coordinates: { x1: number; y1: number; x2: number; y2: number },
-) => {
-  const { x1, y1, x2, y2 } = coordinates;
-  switch (position) {
-    case "tl":
-    case "start":
-      return { x1: clientX, y1: clientY, x2, y2 };
-    case "tr":
-      return { x1, y1: clientY, x2: clientX, y2 };
-    case "end":
-    case "br":
-      return { x1, y1, x2: clientX, y2: clientY };
-    case "bl":
-      return { x1: clientX, y1, x2, y2: clientY };
-    default:
-      return null; //should not really happen
-  }
-};
-
-const useHistory = (initialState: Shape[]) => {
-  const [index, setIndex] = useState(0);
-  const [history, setHistory] = useState([initialState]); // will be story array of history here in the form of [{1},{2}]
-
-  const setState = (
-    action: Shape[] | ((prev: Shape[]) => Shape[]),
-    overwrite: boolean = false,
-  ) => {
-    const newState =
-      typeof action === "function" ? action(history[index]) : action;
-    if (overwrite) {
-      const historyCopy = [...history];
-      historyCopy[index] = newState;
-      setHistory(historyCopy);
-    } else {
-      const updatedState = [...history.slice(0, index + 1)];
-      setHistory([...updatedState, newState]);
-      setIndex((prevIndex) => prevIndex + 1);
-    }
-  };
-
-  const undo = () => index > 0 && setIndex((prevIndex) => prevIndex - 1);
-  const redo = () =>
-    index < history.length - 1 && setIndex((prevIndex) => prevIndex + 1);
-
-  return [history[index], setState, undo, redo] as const;
-};
 
 const getSvgPathFromStroke = (stroke: number[][]) => {
   if (!stroke.length) return "";
@@ -271,30 +88,6 @@ const drawElement = (
   }
 };
 
-const usePressedKeys = () => {
-  const [pressedKeys, setPressedKeys] = useState(new Set<string>());
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      setPressedKeys(prevKeys => new Set(prevKeys).add(event.key));
-    }
-
-    const handleKeyUp = (event: KeyboardEvent) => {
-      setPressedKeys(prevKeys => {
-        const updatedKeys = new Set(prevKeys);
-        updatedKeys.delete(event.key);
-        return updatedKeys;
-      })
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-    }
-  }, [])
-  return pressedKeys
-}
-
 const App = () => {
   const [elements, setElements, undo, redo] = useHistory([]);
   const hasUndoStep = useRef(false);
@@ -304,7 +97,7 @@ const App = () => {
   const [startPanMousePosition, setStartPanMousePosition] = useState({ x: 0, y: 0 })
   const [selectedElement, setSelectedElement] = useState<SelectedShape | null>(null);
   const [scale, setScale] = useState(1);
-  const pressedKeys = usePressedKeys();
+  const spacePressed = usePressedKeys("Space");
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
 
   function saveUpdate(next: Shape[]) {
@@ -345,7 +138,7 @@ const App = () => {
   useEffect(() => {
     const undoRedoFunction = (event: KeyboardEvent) => {
       if (action !== "none") return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+      if (hasCtrlOrCmd(event) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) {
           redo();
@@ -366,7 +159,7 @@ const App = () => {
 
   useEffect(() => {
     const panOrZoomFunction = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey) {
+      if (hasCtrlOrCmd(event)) {
         event.preventDefault();
         const newScale = Math.min(Math.max(scale - event.deltaY * 0.001, 0.1), 20);
         // how far the mouse is from the middle of the screen
@@ -456,7 +249,7 @@ const App = () => {
     if (action === "writing") return;
     const { clientX, clientY } = getMouseCoordinates(event);
 
-    if (event.button === 1 || pressedKeys.has(" ")) {
+    if (event.button === 1 || spacePressed.current) {
       setAction("panning");
       setStartPanMousePosition({ x: clientX, y: clientY });
       return;
@@ -676,6 +469,7 @@ const App = () => {
             position: "fixed",
             top: (selectedElement.y1 - 5) * scale + panOffset.y * scale - scaleOffset.y,
             left: selectedElement.x1 * scale + panOffset.x * scale - scaleOffset.x,
+            lineHeight: `${LINE_HEIGHT * scale}px`,
             font: `${24 * scale}px sans-serif`,
             margin: 0,
             padding: 0,
