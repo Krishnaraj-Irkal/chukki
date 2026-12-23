@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getElementAtPosition, adjustElementCoordinates } from "../src/utils/geometry.ts";
+import { getElementAtPosition, adjustElementCoordinates } from "../src/legacy/utils/geometry.ts";
 
 const box = { id: 0, type: "rectangle", x1: 0, y1: 0, x2: 90, y2: 80 };
 
