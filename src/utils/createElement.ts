@@ -1,7 +1,7 @@
 import type { Point, Shape, Style, TextShape } from "../types/canvas";
 
 export const INK = "#242637";
-export const DEFAULT_Style = { color: INK, width: 2 };
+export const DEFAULT_STYLE = { color: INK, width: 2 };
 export const fontSize = (width: number) => 16 + 4 * width;
 export const lineHeight = (width: number) => fontSize(width) + 6;
 export const textFont = (width: number) =>

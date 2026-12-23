@@ -1,0 +1,47 @@
+main {
+  position: fixed;
+  inset: 0;
+  background: #fbfbfe;
+  isolation: isolate;
+  user-select: none;
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+.text-editor {
+  position: absolute;
+  transform-origin: top left;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  field-sizing: content;
+  min-width: 4em;
+  min-height: 1.3em;
+  white-space: pre;
+  overflow: auto;
+  resize: both;
+  user-select: text;
+  letter-spacing: normal;
+  background: #ffffffa8;
+  outline: 1px dashed #9075fc;
+  outline-offset: 2px;
+}
+.alert {
+  position: absolute;
+  top: 170px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 9px;
+  background: #fff4dc;
+  color: #925008;
+  padding: 10px 14px;
+}
+.alert button {
+  text-decoration: underline;
+  min-height: auto;
+}

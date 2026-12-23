@@ -1,4 +1,4 @@
-import type { Tool } from "../legacy/types/canvas";
+import type { Tool } from "../types/canvas";
 
 type ToolbarProps = {
   tool: Tool;
@@ -7,6 +7,7 @@ type ToolbarProps = {
 
 const tools: { value: Tool; label: string }[] = [
   { value: "selection", label: "Selection" },
+  { value: "hand", label: "Pan" },
   { value: "line", label: "Line" },
   { value: "rectangle", label: "Rectangle" },
   { value: "pencil", label: "Pencil" },
