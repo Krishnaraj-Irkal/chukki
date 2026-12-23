@@ -21,7 +21,8 @@ import {
 } from "../src/utils/geometry.ts";
 import { buildPaths, getPaths, textLines } from "../src/utils/drawElement.ts";
 import { measureTextShape } from "../src/utils/createElement.ts";
-// import {measureTextShape} from "../src/utils/createElement.ts";
+import { snapBox, snapPoint } from "../src/utils/snapping.ts";
+import { previewGesture } from "../src/utils/gestures.ts"
 
 const rect = {
   type: "rectangle",
@@ -81,6 +82,28 @@ test("fit avoids drawing over the floating toolbar", () => {
   assert.ok(toScreen({ x: 640, y: large.y2 }, v).y < 640);
 });
 
+test("grid snaps negative coordinates and shape anchors take priority", () => {
+  const result = snapPoint({ x: -12, y: 49 }, [rect], both, 1);
+  assert.deepEqual(result.point, { x: -20, y: 50 });
+  assert.equal(result.guides.y, 50);
+});
+
+test("snap tolerance stays constant in screen pixels", () => {
+  const box = { x1: 104, y1: 300, x2: 127, y2: 350 };
+  const settings = { grid: false, shapes: true };
+  assert.equal(snapBox(box, [rect], settings, 1).dx, -4);
+  assert.equal(snapBox(box, [rect], settings, 2).dx, 0);
+});
+
+test("moving a group ignores itself and keeps its relative spacing", () => {
+  const drag = { kind: "move", original: [rect, dot], start: { x: 0, y: 0 }, pointer: 1 };
+  const settings = { shapes: true, grid: false };
+  const { put } = previewGesture(drag, { x: 3, y: 3 }, [rect, dot], settings, 1);
+  assert.equal(put[0].x1, 3);
+  assert.deepEqual(put[1].points, [{ x: 33, y: 35 }]);
+  assert.deepEqual(previewGesture(drag, drag.start, [rect, dot], settings, 1).put, [])
+})
+
 test("one inverse restores the group, title, and original stackign order", () => {
   const change = {
     put: [move(dot, 30, 5)],
@@ -107,7 +130,7 @@ test("undo of a local edit preserves unrelated remote changes", () => {
 const board = { title: "Text & draw", shapes: [rect, dot, text] };
 
 const view = { x: 30, y: -44, scale: 2 };
-const both = { grid: true, shape: true };
+const both = { grid: true, shapes: true };
 
 test("reload restores drawing and viewport", () => {
   assert.deepEqual(readSaved(serialize(board, view)), { board, view });

@@ -12,4 +12,4 @@ export type Board = { title: string; shapes: Shape[] };
 export type View = Point & { scale: number };
 export type Handle = "tl" | "tr" | "bl" | "br" | "start" | "end";
 export type Snap = { grid: boolean; shapes: boolean };
-export type Guide = { x?: number; y?: number };
+export type Guides = { x?: number; y?: number };
