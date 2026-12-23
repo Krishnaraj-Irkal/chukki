@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test",
+    "bench": "node --experimental-strip-types scripts/bench.mjs",
     "test:e2e": "tsc -p tsconfig.e2e.json && playwright test"
   },
   "dependencies": {

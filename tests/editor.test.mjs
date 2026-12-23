@@ -19,6 +19,8 @@ import {
   toWorld,
   zoomAt,
 } from "../src/utils/geometry.ts";
+import { buildPaths, getPaths, textLines } from "../src/utils/drawElement.ts";
+import { measureTextShape } from "../src/utils/createElement.ts";
 // import {measureTextShape} from "../src/utils/createElement.ts";
 
 const rect = {
@@ -52,6 +54,12 @@ test("long lines only capture clicks near the segment", () => {
   assert.equal(hitTest({ x: 5000, y: 40 }, [line]), undefined);
   assert.equal(hitTest({ x: 5000, y: 2 }, [line]).shape, line);
   assert.equal(hitTest({ x: 0, y: 0 }, [line]).handle, "start");
+});
+
+test("single pencil dots have a hit area and a drawable path", () => {
+  assert.equal(hitTest({ x: 32, y: 32 }, [dot]).shape, dot);
+  assert.equal(hitTest({ x: 46, y: 48 }, [dot]), undefined);
+  assert.match(getPaths(dot)[0].d, /^M/)
 });
 
 test("dragging a corner past its opposite keeps ordered rectangle bounds", () => {
@@ -118,4 +126,28 @@ test("invalid saved data and invalid edits are rejected", () => {
   ]) {
     assert.equal(isPatch({ put: [bad], remove: [] }), false);
   }
+});
+
+test("cached pathsequal fresh ones and edits get a new result", () => {
+  for (const shape of [rect, dot]) {
+    assert.deepEqual(buildPaths(shape), getPaths(shape));
+    assert.equal(getPaths(shape), getPaths(shape));
+    assert.notDeepEqual(getPaths(move(shape, 10, 10)), getPaths(shape));
+    assert.deepEqual(
+      getPaths(JSON.parse(JSON.stringify(shape))),
+      getPaths(shape),
+    );
+  }
+});
+
+test("multiline measurements use the widest line and include empty lines", () => {
+  const s = measureTextShape(text, "One\n\nThree", {
+    measureText: (line) => ({ width: line.length * 10 }),
+  });
+  assert.equal(s.x2, 50);
+  assert.equal(s.y2, 90);
+  assert.deepEqual(
+    textLines(s).map((l) => l.y),
+    [24, 54, 84],
+  );
 });

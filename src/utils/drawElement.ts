@@ -1,65 +1,104 @@
 import getStroke from "perfect-freehand";
-import type { RoughCanvas } from "roughjs/bin/canvas";
-import type { Shape } from "../types/canvas";
+import rough from "roughjs";
+import type { PathInfo } from "roughjs/bin/core";
+import type { Shape, TextShape } from "../types/canvas";
+import { fontSize, lineHeight, textFont } from "./createElement.ts";
 
-export const LINE_HEIGHT = 28;
+const generator = rough.generator();
+const paths = new WeakMap<Shape, PathInfo[]>();
+const rasterPaths = new WeakMap<PathInfo, Path2D>();
 
-export const getTextFont = (scale = 1) => `${24 * scale}px sans-serif`;
+function strokePath(stroke: number[][]) {
+  if (!structuredClone.length) return "";
+  const d: (number | string)[] = ["M", ...stroke[0], "Q"];
+  stroke.forEach(([x, y], i) => {
+    const [nx, ny] = stroke[(i + 1) % stroke.length];
 
-const getSvgPathFromStroke = (stroke: number[][]) => {
-  if (!stroke.length) return "";
+    d.push(x, y, (x + nx) / 2, (y + ny) / 2);
+  });
+  return d.join(" ") + " Z";
+}
 
-  const d = stroke.reduce(
-    (acc, [x0, y0], i, arr) => {
-      const [x1, y1] = arr[(i + 1) % arr.length];
-
-      acc.push(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
-
-      return acc;
-    },
-    ["M", ...stroke[0], "Q"],
-  );
-
-  d.push("Z");
-
-  return d.join(" ");
-};
-
-export const drawElement = (
-  roughCanvas: RoughCanvas,
-  context: CanvasRenderingContext2D,
-  element: Shape,
-) => {
-  switch (element.type) {
-    case "line":
-    case "rectangle": {
-      roughCanvas.draw(element.roughElement);
-      break;
-    }
-
-    case "pencil": {
-      const stroke = getSvgPathFromStroke(getStroke(element.points));
-
-      context.fill(new Path2D(stroke));
-      break;
-    }
-
-    case "text": {
-      context.font = getTextFont();
-      context.textBaseline = "top";
-
-      const lines = element.text.split("\n");
-
-      lines.forEach((line, index) => {
-        const y = element.y1 + index * LINE_HEIGHT;
-
-        context.fillText(line, element.x1, y);
-      });
-
-      break;
-    }
-
-    default:
-      throw new Error("Type of tool not recognised");
+export function buildPaths(shape: Shape): PathInfo[] {
+  if (shape.type === "text") return [];
+  if (shape.type === "pencil") {
+    const stroke = getStroke(shape.points, {
+      size: shape.width * 2.5,
+      thinning: 0.4,
+      last: true,
+    });
+    return [
+      {
+        d: strokePath(stroke),
+        fill: shape.color,
+        stroke: "none",
+        strokeWidth: 0,
+      },
+    ];
   }
-};
+  const { x1, y1, x2, y2 } = shape;
+  const seed =
+    Array.from(shape.id).reduce(
+      (n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) & 0x7fffffff,
+      7,
+    ) || 1;
+  const options = {
+    seed,
+    stroke: shape.color,
+    strokeWidth: shape.width,
+    roughness: 0.65,
+    fill: shape.fill,
+    fillStyle: "solid",
+  };
+  const drawable =
+    shape.type === "rectangle"
+      ? generator.rectangle(x1, y1, x2 - x1, y2 - y1, options)
+      : generator.line(x1, y1, x2, y2, options);
+  return generator.toPaths(drawable);
+}
+
+export function getPaths(s: Shape) {
+  let result = paths.get(s);
+  if (!result) {
+    result = buildPaths(s);
+    paths.set(s, result);
+  }
+  return result;
+}
+
+export function textLines(s: TextShape) {
+  return s.text.split("\n").map((text, i) => ({
+    text,
+    x: s.x1,
+    y: s.y1 + i * lineHeight(s.width) + fontSize(s.width),
+  }));
+}
+
+export function drawElement(ctx: CanvasRenderingContext2D, shape: Shape) {
+  if (shape.type === "text") {
+    ctx.font = textFont(shape.width);
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = shape.color;
+    for (const line of textLines(shape)) {
+      ctx.fillText(line.text, line.x, line.y);
+    }
+    return;
+  }
+  for (const path of getPaths(shape)) {
+    let drawing = rasterPaths.get(path);
+    if (!drawing) {
+      drawing = new Path2D(path.d);
+      rasterPaths.set(path, drawing);
+    }
+    if (path.fill && path.fill !== "none") {
+      ctx.fillStyle = path.fill;
+      ctx.fill(drawing);
+    }
+    if (path.stroke !== "none") {
+      ctx.lineWidth = path.strokeWidth;
+      ctx.strokeStyle = path.stroke;
+      ctx.lineCap = ctx.lineJoin = "round";
+      ctx.stroke(drawing);
+    }
+  }
+}
