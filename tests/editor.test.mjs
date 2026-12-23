@@ -8,6 +8,17 @@ import {
   readSaved,
   serialize,
 } from "../src/utils/board.ts";
+import {
+  bounds,
+  fitView,
+  hitTest,
+  marquee,
+  move,
+  resize,
+  toScreen,
+  toWorld,
+  zoomAt,
+} from "../src/utils/geometry.ts";
 // import {measureTextShape} from "../src/utils/createElement.ts";
 
 const rect = {
@@ -19,13 +30,71 @@ const rect = {
   y2: 100,
   color: "#222222",
   width: 2,
-}
+};
 
 const dot = {
-  type: "pencil", id: "b", points: [{ x: 30, y: 32 }], width: 2, color: "#f75512"
+  type: "pencil",
+  id: "b",
+  points: [{ x: 30, y: 32 }],
+  width: 2,
+  color: "#f75512",
 };
 
 const text = { ...rect, type: "text", id: "c", text: "Title" };
+
+test("click selects the topmost overlapping shape", () => {
+  assert.equal(hitTest({ x: 30, y: 32 }, board.shapes).shape.id, "c");
+  assert.equal(hitTest({ x: 30, y: 32 }, [rect, dot]).shape.id, "b");
+});
+
+test("long lines only capture clicks near the segment", () => {
+  const line = { ...rect, type: "line", x2: 10000, y2: 0 };
+  assert.equal(hitTest({ x: 5000, y: 40 }, [line]), undefined);
+  assert.equal(hitTest({ x: 5000, y: 2 }, [line]).shape, line);
+  assert.equal(hitTest({ x: 0, y: 0 }, [line]).handle, "start");
+});
+
+test("dragging a corner past its opposite keeps ordered rectangle bounds", () => {
+  const next = resize(rect, "tl", { x: 170, y: 150 });
+  assert.deepEqual(bounds(next), { x1: 100, y1: 100, x2: 170, y2: 150 });
+  assert.equal(rect.x1, 0);
+});
+
+test("reversed marquee includes only fully enclosed shapes", () => {
+  assert.deepEqual(marquee(board.shapes, { x1: 90, y1: 900, x2: 10, y2: 20 }), [
+    "b",
+  ]);
+});
+
+test("fit avoids drawing over the floating toolbar", () => {
+  const large = { ...rect, y1: -130, x2: 640, y2: 240 };
+  const v = fitView([large], 1280, 720);
+  assert.ok(toScreen({ x: 0, y: large.y1 }, v).y > 160);
+  assert.ok(toScreen({ x: 640, y: large.y2 }, v).y < 640);
+});
+
+test("one inverse restores the group, title, and original stackign order", () => {
+  const change = {
+    put: [move(dot, 30, 5)],
+    remove: ["a", "c"],
+    title: "New title",
+  };
+  const next = applyPatch(board, change);
+  const undo = inverse(board, change);
+  assert.deepEqual(applyPatch(next, undo), board);
+  const redo = inverse(next, undo);
+  assert.deepEqual(applyPatch(board, redo), next);
+});
+
+test("undo of a local edit preserves unrelated remote changes", () => {
+  const local = { put: [move(rect, 8, 10)], remove: [] };
+  const remote = { put: [], remove: ["b"] };
+  const undo = inverse(board, local);
+  const after = applyPatch(applyPatch(board, local), remote);
+  assert.deepEqual(discardConflicts([undo], remote), [undo]);
+  assert.deepEqual(applyPatch(after, undo).shapes, [rect, text]);
+  assert.deepEqual(discardConflicts([undo], { put: [rect], remove: [] }), []);
+});
 
 const board = { title: "Text & draw", shapes: [rect, dot, text] };
 
@@ -39,12 +108,14 @@ test("reload restores drawing and viewport", () => {
 
 test("invalid saved data and invalid edits are rejected", () => {
   assert.throws(() => readSaved("corrupt"));
-  assert.throws(() => readSaved(serialize({ ...board, shapes: [rect, rect] }, view)));
+  assert.throws(() =>
+    readSaved(serialize({ ...board, shapes: [rect, rect] }, view)),
+  );
   for (const bad of [
     { ...dot, points: [] },
     { ...rect, color: '"><script>' },
     { ...rect, x1: Infinity },
   ]) {
-    assert.equal(isPatch({ put: [bad], remove: [] }), false)
+    assert.equal(isPatch({ put: [bad], remove: [] }), false);
   }
-})
+});
