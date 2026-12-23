@@ -1,4 +1,4 @@
-import type {Position, Shape, Point, LineOrRectangle} from "../types/canvas"
+import type { Position, Shape, Point, LineOrRectangle } from "../types/canvas";
 
 const nearPoint = (
   x: number,
@@ -10,13 +10,25 @@ const nearPoint = (
   return Math.abs(x - x1) < 5 && Math.abs(y - y1) < 5 ? name : null;
 };
 
-const onLine = (x1: number, y1: number, x2: number, y2: number, x: number, y: number, maxDistance = 1) => {
-  const a = { x: x1, y: y1 };
-  const b = { x: x2, y: y2 };
-  const c = { x, y };
-  const offset = distance(a, b) - (distance(a, c) + distance(b, c));
-  return Math.abs(offset) < maxDistance ? "inside" : null;
-}
+const onLine = (
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x: number,
+  y: number,
+  maxDistance = 5,
+) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const t = Math.min(
+    1,
+    Math.max(0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)),
+  );
+  return Math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= maxDistance
+    ? "inside"
+    : null;
+};
 
 const positionWithinElement = (x: number, y: number, element: Shape) => {
   switch (element.type) {
@@ -41,16 +53,16 @@ const positionWithinElement = (x: number, y: number, element: Shape) => {
         const dot = element.points[0];
         const dotRadius = 9;
 
-        return distance(dot, { x, y }) <= dotRadius
-          ? "inside"
-          : null;
+        return distance(dot, { x, y }) <= dotRadius ? "inside" : null;
       }
       const betweenAnyPoint = element.points.some((point, index) => {
-        const nextPoint = element.points[index + 1]
+        const nextPoint = element.points[index + 1];
         if (!nextPoint) return false;
-        return onLine(point.x, point.y, nextPoint.x, nextPoint.y, x, y, 5) != null
+        return (
+          onLine(point.x, point.y, nextPoint.x, nextPoint.y, x, y, 5) != null
+        );
       });
-      return betweenAnyPoint ? "inside" : null
+      return betweenAnyPoint ? "inside" : null;
     }
     case "text": {
       const { x1, y1, x2, y2 } = element;
@@ -65,12 +77,11 @@ const distance = (a: Point, b: Point) =>
   Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2));
 
 const getElementAtPosition = (x: number, y: number, elements: Shape[]) => {
-  return elements
-    .map((element) => ({
-      ...element,
-      position: positionWithinElement(x, y, element),
-    }))
-    .findLast((element) => element.position !== null);
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const element = elements[i];
+    const position = positionWithinElement(x, y, element);
+    if (position) return { ...element, position };
+  }
 };
 
 const adjustElementCoordinates = (element: LineOrRectangle) => {
@@ -132,5 +143,5 @@ export {
   getElementAtPosition,
   adjustElementCoordinates,
   cursorForPosition,
-  resizedCoordinates
-}
+  resizedCoordinates,
+};
