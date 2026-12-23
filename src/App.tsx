@@ -1,16 +1,16 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import rough from "roughjs";
-import type { Tool, ShapeType, Action, Shape, SelectedShape } from "./types/canvas";
-import { useHistory } from "./hooks/useHistory";
+import type { Tool, ShapeType, Action, Shape, SelectedShape } from "./legacy/types/canvas";
+import { useHistory } from "./legacy/hooks/useHistory";
 import { usePressedKeys, hasCtrlOrCmd } from "./hooks/usePressedKey";
 import {
   getElementAtPosition,
   adjustElementCoordinates,
   cursorForPosition,
   resizedCoordinates,
-} from "./utils/geometry";
-import { createElement } from "./utils/createElement";
-import { drawElement, getTextFont, LINE_HEIGHT } from "./utils/drawElement";
+} from "./legacy/utils/geometry";
+import { createElement } from "./legacy/utils/createElement";
+import { drawElement, getTextFont, LINE_HEIGHT } from "./legacy/utils/drawElement";
 import { Toolbar } from "./components/Toolbar";
 import { BoardControls } from "./components/BoardControls";
 

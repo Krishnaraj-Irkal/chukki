@@ -1,4 +1,4 @@
-import type { Tool } from "../types/canvas";
+import type { Tool } from "../legacy/types/canvas";
 
 type ToolbarProps = {
   tool: Tool;

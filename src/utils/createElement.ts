@@ -1,54 +1,39 @@
-import rough from "roughjs";
-import type { Shape, ShapeType } from "../types/canvas";
+import type { Point, Shape, Style, TextShape } from "../types/canvas";
 
-const generator = rough.generator();
+export const INK = "#242637";
+export const DEFAULT_Style = { color: INK, width: 2 };
+export const fontSize = (width: number) => 16 + 4 * width;
+export const lineHeight = (width: number) => fontSize(width) + 6;
+export const textFont = (width: number) =>
+  fontSize(width) + 'px "Inter Variable", Arial, sans-serif';
 
 export function createElement(
-  id: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  type: ShapeType,
+  type: Shape["type"],
+  point: Point,
+  style: Style,
 ): Shape {
-  switch (type) {
-    case "line":
-    case "rectangle": {
-      const roughElement =
-        type === "line"
-          ? generator.line(x1, y1, x2, y2)
-          : generator.rectangle(x1, y1, x2 - x1, y2 - y1);
+  const base = { id: crypto.randomUUID(), ...style };
+  if (type === "pencil") return { ...base, type, points: [point] };
+  const box = { ...base, x1: point.x, y1: point.y, x2: point.x, y2: point.y };
+  if (type === "text") return { ...box, type, text: "" };
+  return { ...box, type };
+}
 
-      return {
-        id,
-        x1,
-        y1,
-        x2,
-        y2,
-        type,
-        roughElement,
-      };
-    }
-
-    case "pencil":
-      return {
-        id,
-        type,
-        points: [{ x: x1, y: y1 }],
-      };
-
-    case "text":
-      return {
-        id,
-        type,
-        x1,
-        y1,
-        x2,
-        y2,
-        text: "",
-      };
-
-    default:
-      throw new Error(`Type of tool not recognised: ${type}`);
-  }
+export function measureTextShape(
+  shape: TextShape,
+  text: string,
+  context: CanvasRenderingContext2D,
+): TextShape {
+  context.font = textFont(shape.width);
+  const lines = text.split("\n");
+  const width = lines.reduce(
+    (max, line) => Math.max(max, context.measureText(line).width),
+    0,
+  );
+  return {
+    ...shape,
+    text,
+    x2: shape.x1 + width,
+    y2: shape.y1 + lineHeight(shape.width) * lines.length,
+  };
 }
