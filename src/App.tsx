@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { BoardControls } from "./components/BoardControls";
-import { Toolbar } from "./components/Toolbar";
+import { StyleBar, Toolbar } from "./components/Toolbar";
 import { useCanvas } from "./hooks/useCanvas";
 import { useHistory } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
@@ -49,6 +49,9 @@ export default function App() {
         />
       )}
       <Toolbar tool={tool} onToolChange={ui.chooseTool} />
+      {!editing && (ui.selection.length > 0 || (tool !== "hand" && tool !== "selection")) && (
+        <StyleBar style={ui.activeStyle} change={ui.changeStyle} count={ui.selection.length} remove={ui.remove} />
+      )}
       <BoardControls scale={view.scale} onZoom={delta => ui.zoom(view.scale + delta)} onResetZoom={() => ui.zoom(1)} onUndo={() => ui.step(true)} onRedo={() => ui.step(false)} />
       {error && <div className="alert" role="alert">{error}</div>}
     </main>
