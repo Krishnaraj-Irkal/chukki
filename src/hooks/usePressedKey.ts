@@ -1,40 +1,36 @@
 import { useEffect, useRef } from "react"
 
 export const usePressedKeys = (code: string) => {
-  const pressed = useRef(false)
+  const pressed = useRef(false);
 
   useEffect(() => {
     const release = () => {
       pressed.current = false;
     };
 
-    const onDown = (e: KeyboardEvent) => {
+    function down(e: KeyboardEvent) {
       if (e.code !== code || e.repeat || e.defaultPrevented) return;
-
-      if (e.target instanceof HTMLTextAreaElement) return;
-
+      if (
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLInputElement
+      )
+        return;
       pressed.current = true;
-    };
-
-    const onUp = (event: KeyboardEvent) => {
-      if (event.code === code) release();
-    };
-    window.addEventListener("keydown", onDown);
-    window.addEventListener("keyup", onUp);
+    }
+    function up(e: KeyboardEvent) {
+      if (e.code === code) release();
+    }
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
     window.addEventListener("blur", release);
     return () => {
-
-      window.removeEventListener("keydown", onDown);
-      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
       window.removeEventListener("blur", release);
-
-      release();
     };
   }, [code]);
-
   return pressed;
-}
+};
 
-export const hasCtrlOrCmd = (event: KeyboardEvent | WheelEvent) => {
-  return event.ctrlKey || event.metaKey;
-}
+export const hasCtrlOrCmd = (event: KeyboardEvent | WheelEvent) =>
+  event.ctrlKey || event.metaKey;
