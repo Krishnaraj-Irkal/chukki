@@ -7,6 +7,9 @@ import { useHistory } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
 import { origin, toScreen } from "./utils/geometry";
 import "./App.css";
+import { Welcome } from "./components/Welcome";
+import { example } from "./utils/example";
+
 
 export default function App() {
   const history = useHistory();
@@ -22,6 +25,14 @@ export default function App() {
   useEffect(() => {
     document.title = board.title + " · Chukki";
   }, [board.title]);
+
+  function loadExample() {
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx || board.shapes.length) return;
+    const next = example(ctx);
+    commit({ put: next.shapes, remove: [], title: next.title });
+    ui.fit(next.shapes);
+  }
 
   function clear() {
     setPanel(null);
@@ -48,6 +59,9 @@ export default function App() {
       >
         Drawing board
       </canvas>
+      {!board.shapes.length && !editing && tool === "selection" && (
+        <Welcome openExample={loadExample} />
+      )}
       {editing && position && (
         <textarea 
           className="text-editor"

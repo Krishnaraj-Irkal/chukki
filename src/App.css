@@ -298,6 +298,52 @@ input.title {
   background: #fff1f1;
 }
 
+.welcome {
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-44%);
+  text-align: center;
+  width:min(95%, 480px);
+  pointer-events: none;
+}
+
+.plane {
+  width:260px;
+  max-width:70%;
+  display: block;
+  margin: 0 auto 5px; 
+}
+
+.welcome h1 {
+  margin:0;
+  font:
+    700 43px/1.15 Caveat,
+    cursive;
+  letter-spacing:-1px
+}
+
+.welcome p {
+  color:var(--muted);
+  font-size:14px;
+  margin:13px 0 23px;
+}
+
+.welcome button {
+  pointer-events:auto;
+  font-size:13px;
+  background: #f1edff;
+  border:1px solid #ded7ff;
+  color:#6343d6;
+  border-radius: 10px;
+  padding: 0 15px;
+  min-height: 38px;
+}
+
+.welcome button:hover:enabled {
+  background: #eae4ff;
+}
+
 .text-editor {
   position: absolute;
   transform-origin: top left;
