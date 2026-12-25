@@ -2,19 +2,22 @@ import { useEffect, useRef, useState } from "react";
 import type { Board } from "../types/canvas";
 import {
   applyPatch,
+  discardConflicts,
   emptyBoard,
   inverse,
+  isBoard,
   isPatch,
   readSaved,
   serialize,
   STORAGE_KEY,
   type Patch,
 } from "../utils/board";
-import { origin } from "../utils/geometry";
+import { origin, fitView } from "../utils/geometry";
 
-function restore() {
+function restore(room: string) {
   try {
-    return { ...readSaved(localStorage.getItem(STORAGE_KEY)), error: "" };
+    if (!room)
+      return { ...readSaved(localStorage.getItem(STORAGE_KEY)), error: "" };
   } catch {
     return {
       board: emptyBoard(),
@@ -22,36 +25,51 @@ function restore() {
       error: "Could not restore this board. Saving is paused.",
     };
   }
+  return { board: emptyBoard(), view: origin, error: "" };
 }
 
-export function useHistory() {
-  const [initial] = useState(restore);
+export type Session = { room: string; seed?: Board };
+
+export function useHistory({ room, seed }: Session) {
+  const [initial] = useState(() => restore(room));
   const [board, setBoard] = useState(initial.board);
   const [view, setView] = useState(initial.view);
   const [error, setError] = useState(initial.error);
+  const [count, setCount] = useState(0);
+  const [connected, setConnected] = useState(false);
+  const [pending, setPending] = useState(0);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const socket = useRef<WebSocket | null>(null);
   const current = useRef(initial.board);
   const history = useRef<{ past: Patch[]; future: Patch[] }>({
     past: [],
     future: [],
   });
+  const queue = useRef<Patch[]>([]);
 
   function display(next: Board) {
     current.current = next;
     setBoard(next);
     setCanUndo(history.current.past.length > 0);
     setCanRedo(history.current.future.length > 0);
+    setPending(queue.current.length);
   }
 
   useEffect(() => {
-    if (initial.error || (board === initial.board && view === initial.view))
+    if (
+      room ||
+      initial.error ||
+      (board === initial.board && view === initial.view)
+    )
       return;
-    const saved = false;
+    let saved = false;
     function save() {
       if (saved) return;
       try {
         localStorage.setItem(STORAGE_KEY, serialize(board, view));
+        saved = true;
+        setError("");
       } catch {
         setError("Storage unavailable. Export a copy before leaving.");
       }
@@ -62,9 +80,51 @@ export function useHistory() {
       clearTimeout(timer);
       window.removeEventListener("pagehide", save);
     };
-  }, [board, view, initial]);
+  }, [board, view, initial, room]);
+
+  useEffect(() => {
+    if (!room) return;
+    const protocol = location.protocol === "https:" ? "wss" : "ws:";
+    const ws = new WebSocket(
+      protocol + "//" + location.host + "/chukki-live/" + room,
+    );
+    socket.current = ws;
+    let confirmed = emptyBoard();
+    ws.onopen = () => ws.send(JSON.stringify({ type: "join", seed }));
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === "count") {
+        setCount(data.count);
+        return;
+      }
+      if (data.type === "board" && isBoard(data.board)) {
+        confirmed = data.board;
+        setView(fitView(confirmed.shapes, innerWidth, innerHeight));
+        setConnected(true);
+      } else if (data.type === "ack") {
+        const accepted = queue.current.shift();
+        if (accepted) confirmed = applyPatch(confirmed, accepted);
+      } else if (data.typpe === "edit" && isPatch(data.patch)) {
+        confirmed = applyPatch(confirmed, data.patch);
+        const h = history.current;
+        h.past = discardConflicts(h.past, data.patch);
+        h.future = discardConflicts(h.future, data.patch);
+      } else return;
+      display(queue.current.reduce(applyPatch, confirmed));
+    };
+    ws.onclose = (event) => {
+      setConnected(false);
+      setError(event.reason || "Connection lost. Rejoin or export your copy.");
+    };
+    return () => {
+      ws.onclose = ws.onopen = ws.onmessage = null;
+      ws.close();
+    };
+  }, [room, seed]);
 
   function commit(patch: Patch, mode: "edit" | "undo" | "redo" = "edit") {
+    if (room && (!connected || socket.current?.readyState !== WebSocket.OPEN))
+      return;
     if (
       !patch.put.length &&
       !patch.remove.length &&
@@ -84,6 +144,10 @@ export function useHistory() {
     const stack = mode === "undo" ? h.future : h.past;
     stack.push(reverse);
     if (stack.length > 100) stack.shift();
+    if (room) {
+      queue.current.push(patch);
+      socket.current?.send(JSON.stringify({ type: "edit", patch }));
+    }
     display(next);
   }
 
@@ -96,6 +160,15 @@ export function useHistory() {
     const patch = history.current.future.at(-1);
     if (patch) commit(patch, "redo");
   }
+  function flush() {
+    if (!room && !initial.error) {
+      try {
+        localStorage.setItem(STORAGE_KEY, serialize(current.current, view));
+      } catch {
+        setError("Save failed. Export a copy before sharing.");
+      }
+    }
+  }
   return {
     board,
     view,
@@ -106,5 +179,9 @@ export function useHistory() {
     canUndo,
     canRedo,
     error,
+    count,
+    connected,
+    pending,
+    flush,
   };
 }
