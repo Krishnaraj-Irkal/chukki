@@ -12,7 +12,7 @@ import {
   STORAGE_KEY,
   type Patch,
 } from "../utils/board";
-import { origin, fitView } from "../utils/geometry";
+import { fitView, origin } from "../utils/geometry";
 
 function restore(room: string) {
   try {
@@ -27,7 +27,6 @@ function restore(room: string) {
   }
   return { board: emptyBoard(), view: origin, error: "" };
 }
-
 export type Session = { room: string; seed?: Board };
 
 export function useHistory({ room, seed }: Session) {
@@ -63,6 +62,7 @@ export function useHistory({ room, seed }: Session) {
       (board === initial.board && view === initial.view)
     )
       return;
+    // Debounce view changes and flush the most recent state when leaving the page.
     let saved = false;
     function save() {
       if (saved) return;
@@ -80,11 +80,11 @@ export function useHistory({ room, seed }: Session) {
       clearTimeout(timer);
       window.removeEventListener("pagehide", save);
     };
-  }, [board, view, initial, room]);
+  }, [board, view, room, initial]);
 
   useEffect(() => {
     if (!room) return;
-    const protocol = location.protocol === "https:" ? "wss" : "ws:";
+    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(
       protocol + "//" + location.host + "/chukki-live/" + room,
     );
@@ -104,7 +104,7 @@ export function useHistory({ room, seed }: Session) {
       } else if (data.type === "ack") {
         const accepted = queue.current.shift();
         if (accepted) confirmed = applyPatch(confirmed, accepted);
-      } else if (data.typpe === "edit" && isPatch(data.patch)) {
+      } else if (data.type === "edit" && isPatch(data.patch)) {
         confirmed = applyPatch(confirmed, data.patch);
         const h = history.current;
         h.past = discardConflicts(h.past, data.patch);
@@ -155,7 +155,6 @@ export function useHistory({ room, seed }: Session) {
     const patch = history.current.past.at(-1);
     if (patch) commit(patch, "undo");
   }
-
   function redo() {
     const patch = history.current.future.at(-1);
     if (patch) commit(patch, "redo");
@@ -164,10 +163,12 @@ export function useHistory({ room, seed }: Session) {
     if (!room && !initial.error) {
       try {
         localStorage.setItem(STORAGE_KEY, serialize(current.current, view));
+        return true;
       } catch {
         setError("Save failed. Export a copy before sharing.");
       }
     }
+    return false;
   }
   return {
     board,
