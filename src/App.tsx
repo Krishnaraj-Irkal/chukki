@@ -9,6 +9,7 @@ import { origin, toScreen } from "./utils/geometry";
 import "./App.css";
 import { Welcome } from "./components/Welcome";
 import { example } from "./utils/example";
+import { Header } from "./components/Header";
 
 
 export default function App() {
@@ -84,11 +85,13 @@ export default function App() {
           }}
         />
       )}
-      <header>
-        <div className="brand"><img src="/favicon.svg" width="34" height="34" alt="" /><span>Chukki</span></div>
-        <span>{board.title}</span>
-        <button className="outline" onClick={() => setPanel("clear")} disabled={!board.shapes.length}>Clear</button>
-      </header>
+      <Header
+        fit={() => ui.fit()}
+        board={board}
+        error={error}
+        rename={(title) => commit({ title, put: [], remove: [] })}
+        clear={() => setPanel("clear")}
+      />
       <Toolbar tool={tool} onToolChange={ui.chooseTool} />
       {showStyle && !editing && (
         <StyleBar
