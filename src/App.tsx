@@ -1,22 +1,44 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BoardControls } from "./components/BoardControls";
-import { StyleBar, Toolbar } from "./components/Toolbar";
+import { Toolbar, StyleBar } from "./components/Toolbar";
+import { Dialog, type Panel } from "./components/Dialog";
 import { useCanvas } from "./hooks/useCanvas";
 import { useHistory } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
-import { toScreen } from "./utils/geometry";
+import { origin, toScreen } from "./utils/geometry";
 import "./App.css";
 
 export default function App() {
   const history = useHistory();
-  const { view, error } = history;
+  const { board, view, commit, error } = history;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ui = useCanvas(history, false, canvasRef);
   const { tool, editing } = ui;
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [snapOpen, setSnapOpen] = useState(false);
   const position = editing && toScreen({ x: editing.x1, y: editing.y1 }, view);
+  const showStyle = ui.selection.length > 0 || (tool !== "hand" && tool !== "selection");
+
+  useEffect(() => {
+    document.title = board.title + " · Chukki";
+  }, [board.title]);
+
+  function clear() {
+    setPanel(null);
+    ui.chooseTool("selection");
+    commit({ remove: board.shapes.map((s) => s.id), put: [] });
+    history.setView(origin);
+  }
 
   return (
-    <main>
+    <main
+      onPointerDownCapture={(e) => {
+        if (!(e.target as Element).closest("[data-menu]")) setSnapOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setSnapOpen(false);
+      }}
+    >
       <canvas
         ref={canvasRef}
         tabIndex={0}
@@ -48,12 +70,45 @@ export default function App() {
           }}
         />
       )}
+      <header>
+        <div className="brand"><img src="/favicon.svg" width="34" height="34" alt="" /><span>Chukki</span></div>
+        <span>{board.title}</span>
+        <button className="outline" onClick={() => setPanel("clear")} disabled={!board.shapes.length}>Clear</button>
+      </header>
       <Toolbar tool={tool} onToolChange={ui.chooseTool} />
-      {!editing && (ui.selection.length > 0 || (tool !== "hand" && tool !== "selection")) && (
-        <StyleBar style={ui.activeStyle} change={ui.changeStyle} count={ui.selection.length} remove={ui.remove} />
+      {showStyle && !editing && (
+        <StyleBar
+          style={ui.activeStyle}
+          change={ui.changeStyle}
+          count={ui.selection.length}
+          remove={ui.remove}
+        />
       )}
-      <BoardControls scale={view.scale} onZoom={delta => ui.zoom(view.scale + delta)} onResetZoom={() => ui.zoom(1)} onUndo={() => ui.step(true)} onRedo={() => ui.step(false)} />
-      {error && <div className="alert" role="alert">{error}</div>}
+      <BoardControls
+        scale={view.scale}
+        zoom={ui.zoom}
+        fit={() => ui.fit()}
+        step={ui.step}
+        undo={history.canUndo}
+        redo={history.canRedo}
+        snap={ui.snap}
+        setSnap={ui.setSnap}
+        showSnap={snapOpen}
+        toggleSnap={() => setSnapOpen(!snapOpen)}
+        help={() => setPanel("help")}
+      />
+      {error && (
+        <div className="alert" role="alert">
+          {error}
+        </div>
+      )}
+      {panel && (
+        <Dialog
+          panel={panel}
+          close={() => setPanel(null)}
+          clear={clear}
+        />
+      )}
     </main>
   )
 }
