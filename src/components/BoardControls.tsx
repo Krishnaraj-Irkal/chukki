@@ -99,7 +99,12 @@ export function BoardControls({
             <div className="menu snap-menu">
               <strong>Snap to</strong>
               {(["shapes", "grid"] as const).map((k) => (
-                <button>
+                <button
+                  key={k}
+                  role="checkbox"
+                  aria-checked={snap[k]}
+                  onClick={() => setSnap({ ...snap, [k]: !snap[k] })}
+                >
                   {k === "grid" ? "Grid" : "Shape edges & centres"}
                   {snap[k] && <Check size={16} className="violet" />}
                 </button>

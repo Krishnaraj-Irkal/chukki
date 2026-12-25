@@ -98,7 +98,7 @@ export function Header({
                 }}
               >
                 <PenLine />
-                Rename Board
+                  Rename board
               </button>
               <button
                 disabled={!board.shapes.length}
