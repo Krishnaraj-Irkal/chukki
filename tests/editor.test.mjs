@@ -23,6 +23,7 @@ import { buildPaths, getPaths, textLines } from "../src/utils/drawElement.ts";
 import { measureTextShape } from "../src/utils/createElement.ts";
 import { snapBox, snapPoint } from "../src/utils/snapping.ts";
 import { previewGesture } from "../src/utils/gestures.ts"
+import { exportBounds, toSvg } from "../src/utils/exportBoard.ts";
 
 const rect = {
   type: "rectangle",
@@ -173,4 +174,24 @@ test("multiline measurements use the widest line and include empty lines", () =>
     textLines(s).map((l) => l.y),
     [24, 54, 84],
   );
+});
+
+
+test("SVG escapes user text and exports each line separately", () => {
+  const xml = toSvg({ ...board, shapes: [rect, { ...text, text: "A & B\n<script>" }] });
+  assert.match(xml, /Text &amp; draw/);
+  assert.match(xml, /A &amp; B/);
+  assert.match(xml, /&lt;script&gt;/);
+  assert.equal(xml.match(/<text /g).length, 2);
+  assert.match(xml, /<path /);
+});
+
+test("export includes negative and offscreen shapes with padding", () => {
+  assert.deepEqual(exportBounds([rect, move(dot, -1030, 0)]), {
+    x: -1032,
+    y: -32,
+    width: 1164,
+    height: 164,
+  });
+  assert.throws(() => exportBounds([]));
 });

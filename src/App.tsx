@@ -1,22 +1,56 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BoardControls } from "./components/BoardControls";
-import { Toolbar } from "./components/Toolbar";
+import { Toolbar, StyleBar } from "./components/Toolbar";
+import { Dialog, type Panel } from "./components/Dialog";
 import { useCanvas } from "./hooks/useCanvas";
 import { useHistory } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
-import { toScreen } from "./utils/geometry";
+import { origin, toScreen } from "./utils/geometry";
 import "./App.css";
+import { Welcome } from "./components/Welcome";
+import { example } from "./utils/example";
+import { Header } from "./components/Header";
+
 
 export default function App() {
   const history = useHistory();
-  const { view, error } = history;
+  const { board, view, commit, error } = history;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ui = useCanvas(history, false, canvasRef);
   const { tool, editing } = ui;
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [snapOpen, setSnapOpen] = useState(false);
   const position = editing && toScreen({ x: editing.x1, y: editing.y1 }, view);
+  const showStyle = ui.selection.length > 0 || (tool !== "hand" && tool !== "selection");
+
+  useEffect(() => {
+    document.title = board.title + " · Chukki";
+  }, [board.title]);
+
+  function loadExample() {
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx || board.shapes.length) return;
+    const next = example(ctx);
+    commit({ put: next.shapes, remove: [], title: next.title });
+    ui.fit(next.shapes);
+  }
+
+  function clear() {
+    setPanel(null);
+    ui.chooseTool("selection");
+    commit({ remove: board.shapes.map((s) => s.id), put: [] });
+    history.setView(origin);
+  }
 
   return (
-    <main>
+    <main
+      onPointerDownCapture={(e) => {
+        if (!(e.target as Element).closest("[data-menu]")) setSnapOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setSnapOpen(false);
+      }}
+    >
       <canvas
         ref={canvasRef}
         tabIndex={0}
@@ -26,6 +60,9 @@ export default function App() {
       >
         Drawing board
       </canvas>
+      {!board.shapes.length && !editing && tool === "selection" && (
+        <Welcome openExample={loadExample} />
+      )}
       {editing && position && (
         <textarea 
           className="text-editor"
@@ -48,9 +85,47 @@ export default function App() {
           }}
         />
       )}
+      <Header
+        fit={() => ui.fit()}
+        board={board}
+        error={error}
+        rename={(title) => commit({ title, put: [], remove: [] })}
+        clear={() => setPanel("clear")}
+      />
       <Toolbar tool={tool} onToolChange={ui.chooseTool} />
-      <BoardControls scale={view.scale} onZoom={delta => ui.zoom(view.scale + delta)} onResetZoom={() => ui.zoom(1)} onUndo={() => ui.step(true)} onRedo={() => ui.step(false)} />
-      {error && <div className="alert" role="alert">{error}</div>}
+      {showStyle && !editing && (
+        <StyleBar
+          style={ui.activeStyle}
+          change={ui.changeStyle}
+          count={ui.selection.length}
+          remove={ui.remove}
+        />
+      )}
+      <BoardControls
+        scale={view.scale}
+        zoom={ui.zoom}
+        fit={() => ui.fit()}
+        step={ui.step}
+        undo={history.canUndo}
+        redo={history.canRedo}
+        snap={ui.snap}
+        setSnap={ui.setSnap}
+        showSnap={snapOpen}
+        toggleSnap={() => setSnapOpen(!snapOpen)}
+        help={() => setPanel("help")}
+      />
+      {error && (
+        <div className="alert" role="alert">
+          {error}
+        </div>
+      )}
+      {panel && (
+        <Dialog
+          panel={panel}
+          close={() => setPanel(null)}
+          clear={clear}
+        />
+      )}
     </main>
   )
 }
