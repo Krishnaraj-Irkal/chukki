@@ -117,11 +117,13 @@ test("an unknown link cannot create an empty room", options, async () => {
 });
 
 test("other websites and malformed room IDs are refused", options, async () => {
-  const id = crypto.randomUUID();
-  for (const ws of [open(id, "https://evil.example"), open("-".repeat(36))]) {
-    const [error] = await once(ws, "error");
-    assert.match(error.message, /40[34]/);
-  }
+  const [foreign] = await once(
+    open(crypto.randomUUID(), "https://evil.example"),
+    "error",
+  );
+  assert.match(foreign.message, /403/);
+  const [malformed] = await once(open("-".repeat(36)), "error");
+  assert.match(malformed.message, /404/);
 });
 
 test("heartbeats are answered and a flood is cut off", options, async () => {
