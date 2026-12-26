@@ -60,9 +60,17 @@ The Vite development and preview servers include the room service. The default p
 | --- | --- |
 | `npm test` | Node tests for geometry, gestures, history, saved data, paths, SVG output and real WebSocket clients on loopback |
 | `npm run lint` | ESLint and React Hooks rules |
+| `npm run test:e2e` | Type-check the Playwright suite and run 14 Chromium tests against the local dev server |
+| `npm run test:preview` | Build the site and run one more Chromium test against the static app, including a room link |
 | `npm run build` | TypeScript checks and a production build |
 | `npm run preview` | Local preview of the latest build |
 | `npm run bench` | Repeated pencil path preparation with and without caching |
+
+### Browser tests
+
+After `npm ci`, run `npx playwright install chromium --only-shell` once. Leave ports 5187 and 4187 free. Playwright starts and stops Vite for you. Run `npm run test:e2e`, then `npm run test:preview`. Open the most recent report with `npx playwright show-report`. A failed test includes a screenshot and a trace. The next run replaces the report.
+
+The [browser tests](e2e) check drawing pixels, group undo, text shortcuts, pan, zoom, persistence, snapping, the example, touch emulation and downloaded files. Two separate browser sessions exercise the local room. The [production check](e2e-preview/static.spec.ts) exercises the solo build used for hosting. The [GitHub Actions workflow](.github/workflows/quality.yml) runs on pull requests and pushes to main.
 
 For the browser export check, run `npm run dev` and open [the export test](http://localhost:5173/tests/export.html) on the dev server. Adjust the host and port to match Vite. The page decodes a real PNG and SVG, checks their dimensions and looks for visible drawing pixels.
 
