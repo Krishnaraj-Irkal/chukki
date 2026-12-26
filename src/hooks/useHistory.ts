@@ -82,45 +82,99 @@ export function useHistory({ room, seed }: Session) {
     };
   }, [board, view, room, initial]);
 
-  useEffect(() => {
-    if (!room) return;
-    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(
-      protocol + "//" + location.host + "/chukki-live/" + room,
-    );
-    socket.current = ws;
-    let confirmed = emptyBoard();
-    ws.onopen = () => ws.send(JSON.stringify({ type: "join", seed }));
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === "count") {
-        setCount(data.count);
-        return;
+    useEffect(() => {
+      if (!room) return;
+      const url =
+        (location.protocol === "https:" ? "wss://" : "ws://") +
+        location.host +
+        "/chukki-live/" +
+        room;
+      let ws: WebSocket;
+      let confirmed = emptyBoard();
+      let joined = false;
+      let failures = 0;
+      let heard = 0;
+      let retry = 0;
+
+      function connect() {
+        ws = new WebSocket(url);
+        socket.current = ws;
+        heard = Date.now();
+        // Only the first join may create the room.
+        ws.onopen = () =>
+          ws.send(
+            JSON.stringify({ type: "join", seed: joined ? undefined : seed }),
+          );
+        ws.onmessage = (event) => {
+          heard = Date.now();
+          if (event.data !== "pong") receive(JSON.parse(event.data));
+        };
+        ws.onclose = (event) => lost(event.code, event.reason);
       }
-      if (data.type === "board" && isBoard(data.board)) {
-        confirmed = data.board;
-        setView(fitView(confirmed.shapes, innerWidth, innerHeight));
-        setConnected(true);
-      } else if (data.type === "ack") {
-        const accepted = queue.current.shift();
-        if (accepted) confirmed = applyPatch(confirmed, accepted);
-      } else if (data.type === "edit" && isPatch(data.patch)) {
-        confirmed = applyPatch(confirmed, data.patch);
+
+      function receive(data: Record<string, unknown>) {
+        if (data.type === "count") {
+          setCount(Number(data.count));
+          return;
+        }
         const h = history.current;
-        h.past = discardConflicts(h.past, data.patch);
-        h.future = discardConflicts(h.future, data.patch);
-      } else return;
-      display(queue.current.reduce(applyPatch, confirmed));
-    };
-    ws.onclose = (event) => {
-      setConnected(false);
-      setError(event.reason || "Connection lost. Rejoin or export your copy.");
-    };
-    return () => {
-      ws.onclose = ws.onopen = ws.onmessage = null;
-      ws.close();
-    };
-  }, [room, seed]);
+        if (data.type === "board" && isBoard(data.board)) {
+          confirmed = data.board;
+          if (joined) {
+            // Others may have edited while we were away, so old undo steps are unsafe.
+            h.past = [];
+            h.future = [];
+            for (const patch of queue.current)
+              ws.send(JSON.stringify({ type: "edit", patch }));
+          } else setView(fitView(confirmed.shapes, innerWidth, innerHeight));
+          joined = true;
+          failures = 0;
+          setConnected(true);
+          setError("");
+        } else if (data.type === "ack") {
+          const accepted = queue.current.shift();
+          if (accepted) confirmed = applyPatch(confirmed, accepted);
+        } else if (data.type === "edit" && isPatch(data.patch)) {
+          confirmed = applyPatch(confirmed, data.patch);
+          h.past = discardConflicts(h.past, data.patch);
+          h.future = discardConflicts(h.future, data.patch);
+        } else return;
+        display(queue.current.reduce(applyPatch, confirmed));
+      }
+
+      function drop() {
+        ws.onclose = ws.onopen = ws.onmessage = null;
+        ws.close();
+      }
+
+      function lost(code: number, reason: string) {
+        drop();
+        setConnected(false);
+        // 1008 and 1009 mean the room refused us, so trying again will not help.
+        if (code === 1008 || code === 1009) {
+          setError(reason || "The room closed this connection.");
+        } else if (failures >= 6) {
+          setError("Connection lost. Rejoin or export your copy.");
+        } else {
+          setError("Connection lost. Reconnecting...");
+          retry = window.setTimeout(connect, 1000 * 2 ** failures++);
+        }
+      }
+
+      connect();
+      let asked = 0;
+      const heartbeat = window.setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (asked > heard) return lost(1006, "");
+        asked = Date.now();
+        ws.send("ping");
+      }, 30_000);
+      return () => {
+        clearInterval(heartbeat);
+        clearTimeout(retry);
+        drop();
+      };
+    }, [room, seed]);
 
   function commit(patch: Patch, mode: "edit" | "undo" | "redo" = "edit") {
     if (room && (!connected || socket.current?.readyState !== WebSocket.OPEN))

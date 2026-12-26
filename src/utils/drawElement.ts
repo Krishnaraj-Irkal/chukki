@@ -9,7 +9,7 @@ const paths = new WeakMap<Shape, PathInfo[]>();
 const rasterPaths = new WeakMap<PathInfo, Path2D>();
 
 function strokePath(stroke: number[][]) {
-  if (!structuredClone.length) return "";
+  if (!stroke.length) return "";
   const d: (number | string)[] = ["M", ...stroke[0], "Q"];
   stroke.forEach(([x, y], i) => {
     const [nx, ny] = stroke[(i + 1) % stroke.length];

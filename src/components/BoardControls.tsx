@@ -43,7 +43,7 @@ export function BoardControls({
           </button>
           <button
             aria-label="Redo"
-            data-tip="Redo (Ctrl/ Cmd Shit Z)"
+            data-tip="Redo (Ctrl/ Cmd Shift Z)"
             disabled={!redo}
             onClick={() => step(false)}
           >
@@ -62,7 +62,7 @@ export function BoardControls({
           <button
             className="percent"
             aria-label="Reset zoom"
-            data-tip="Rest zoom"
+            data-tip="Reset zoom"
             onClick={() => zoom(1)}
           >
             {Math.round(scale * 100)}%

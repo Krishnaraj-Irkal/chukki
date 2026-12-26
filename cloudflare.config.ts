@@ -1,0 +1,25 @@
+import { bindings, defineConfig, exports } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "chukki",
+    compatibilityDate: "2026-12-01",
+    entrypoint: "worker/index.ts",
+    workersDev: true,
+    previewUrls:false,
+    observability: {enabled:false},
+    assets: {
+      notFoundHandling: "single-page-application",
+      runWorkerFirst: ["/chukki-live/*"],
+    },
+    env: {
+      JOIN_LIMIT: bindings.rateLimit({
+        namespace: "1001",
+        simple: {limit:30,period:60},
+      }),
+    },
+    exports: {
+      Room: exports.durableObject({storage:"sqlite"}),
+    }
+  }
+})

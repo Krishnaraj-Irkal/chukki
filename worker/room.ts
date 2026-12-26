@@ -1,0 +1,158 @@
+import { DurableObject } from "cloudflare:workers";
+import { applyPatch, isBoard, isPatch } from "../src/utils/board.ts";
+import type { Board } from "../src/types/canvas.ts";
+
+const LIMIT = 4 * 1024 * 1024;
+const CHUNK = 1024 * 1024; // One stored value can hold at most 2 MB.
+const ROOM_TTL = 30 * 60 * 1000;
+const SILENT = 3 * 60 * 1000;
+const MAX_PEOPLE = 20;
+const BURST = 120;
+const EDITS_PER_SECOND = 20;
+
+/** Kept with each socket, so it survives while the room sleeps. */
+type Member = { joinedAt: number };
+
+/** One live room. Cloudflare runs exactly one of these for each room ID. */
+export class Room extends DurableObject<Env> {
+  private board?: Board;
+  private budgets = new WeakMap<WebSocket, { left: number; at: number }>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Answers heartbeats without waking the room.
+    ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair("ping", "pong"),
+    );
+    ctx.blockConcurrencyWhile(() => this.load());
+  }
+
+  async fetch(): Promise<Response> {
+    if (this.ctx.getWebSockets().length >= MAX_PEOPLE * 2)
+      return new Response("Room is busy", { status: 503 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    if (typeof raw !== "string") return ws.close(1008, "Invalid message");
+    if (raw.length > LIMIT) return ws.close(1009, "Message is too large");
+    if (!this.spend(ws)) return ws.close(1008, "Too many edits at once");
+
+    let message;
+    try {
+      message = JSON.parse(raw);
+    } catch {
+      return ws.close(1008, "Invalid message");
+    }
+    if (!ws.deserializeAttachment()) return this.join(ws, message);
+
+    if (!this.board || message?.type !== "edit" || !isPatch(message.patch))
+      return ws.close(1008, "Invalid edit");
+    const board = applyPatch(this.board, message.patch);
+    if (!this.save(board)) return ws.close(1009, "Room is full");
+
+    const edit = JSON.stringify({ type: "edit", patch: message.patch });
+    for (const peer of this.members())
+      peer.send(peer === ws ? '{"type":"ack"}' : edit);
+  }
+
+  async webSocketClose(ws: WebSocket) {
+    await this.leave(ws);
+  }
+
+  async webSocketError(ws: WebSocket) {
+    await this.leave(ws);
+  }
+
+  /** Removes silent connections, then deletes the room once nobody is left. */
+  async alarm() {
+    const wasEmpty = !this.members().length;
+    for (const ws of this.members()) {
+      const { joinedAt } = ws.deserializeAttachment() as Member;
+      const heard = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime();
+      if (Date.now() - Math.max(joinedAt, heard ?? 0) < SILENT) continue;
+      await this.leave(ws);
+      ws.close(1001, "Connection timed out");
+    }
+    if (wasEmpty) {
+      this.board = undefined;
+      await this.ctx.storage.deleteAll();
+    } else await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
+  }
+
+  private async join(ws: WebSocket, message: { type?: string; seed?: unknown }) {
+    if (message?.type !== "join") return ws.close(1008, "Join first");
+    const people = this.members().length;
+    if (people >= MAX_PEOPLE)
+      return ws.close(1008, "This room has too many people");
+    if (!this.board) {
+      if (!isBoard(message.seed))
+        return ws.close(1008, "Room expired or not found");
+      if (!this.save(message.seed)) return ws.close(1009, "Board is too large");
+    }
+    ws.serializeAttachment({ joinedAt: Date.now() } satisfies Member);
+    ws.send(JSON.stringify({ type: "board", board: this.board }));
+    this.announce();
+    if (!people) await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
+  }
+
+  private async leave(ws: WebSocket) {
+    if (!ws.deserializeAttachment()) return;
+    ws.serializeAttachment(null);
+    this.announce();
+    if (!this.members().length)
+      await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
+  }
+
+  private members() {
+    return this.ctx
+      .getWebSockets()
+      .filter(
+        (ws) =>
+          ws.readyState === WebSocket.OPEN && ws.deserializeAttachment(),
+      );
+  }
+
+  private announce() {
+    const members = this.members();
+    const data = JSON.stringify({ type: "count", count: members.length });
+    for (const ws of members) ws.send(data);
+  }
+
+  /** Allows short bursts, but stops a script from flooding the room. */
+  private spend(ws: WebSocket) {
+    const now = Date.now();
+    const last = this.budgets.get(ws) ?? { left: BURST, at: now };
+    const refill = ((now - last.at) / 1000) * EDITS_PER_SECOND;
+    const left = Math.min(BURST, last.left + refill) - 1;
+    this.budgets.set(ws, { left, at: now });
+    return left >= 0;
+  }
+
+  private async load() {
+    const count = await this.ctx.storage.get<number>("chunks");
+    if (!count) return;
+    const keys = Array.from({ length: count }, (_, i) => "board" + i);
+    const chunks = await this.ctx.storage.get<Uint8Array>(keys);
+    const parts = keys.map((key) => chunks.get(key)!);
+    this.board = JSON.parse(await new Blob(parts).text());
+  }
+
+  /** Returns false, and changes nothing, when the board is too large. */
+  private save(board: Board) {
+    const bytes = new TextEncoder().encode(JSON.stringify(board));
+    if (board.shapes.length > 10000 || bytes.length > LIMIT - 1024)
+      return false;
+    const entries: Record<string, number | Uint8Array> = {
+      chunks: Math.ceil(bytes.length / CHUNK),
+    };
+    for (let i = 0; i * CHUNK < bytes.length; i++)
+      entries["board" + i] = bytes.slice(i * CHUNK, (i + 1) * CHUNK);
+    // Cloudflare holds outgoing messages until this write is safely stored.
+    void this.ctx.storage.put(entries);
+    this.board = board;
+    return true;
+  }
+}

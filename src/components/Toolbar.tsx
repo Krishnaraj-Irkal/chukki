@@ -73,7 +73,7 @@ export function StyleBar({
       ))}
       <i />
       {[1, 2, 4, 7, 10, 15].map((width, index) => {
-        const name = ["Thin", "Medium", "Thick"][index];
+        const name = ["Thin", "Medium", "Thick", "Bold", "Heavy", "Marker"][index];
         return (
           <button
             key={width}

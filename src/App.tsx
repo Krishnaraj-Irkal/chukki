@@ -93,7 +93,7 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
         count={history.count}
         pending={history.pending}
         error={error}
-        share={roomsAvailable ? () => setPanel("share") : undefined}
+        share={() => setPanel("share")}
         leave={() => switchTo({ room: "" })}
         rename={(title) => commit({ title, put: [], remove: [] })}
         clear={() => setPanel("clear")}
@@ -144,10 +144,7 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
   );
 }
 
-const roomsAvailable = import.meta.env.DEV || import.meta.env.MODE === "rooms"
-
 function readSession(): Session {
-  if (!roomsAvailable) return { room: "" };
   return { room: location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1] ?? "" };
 }
 

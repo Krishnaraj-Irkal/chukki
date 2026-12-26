@@ -26,7 +26,7 @@ function isShape(s: unknown): s is Shape {
     !isColor(s.color) ||
     !isNumber(s.width) ||
     s.width < 1 ||
-    s.width > 8
+    s.width > 15
   )
     return false;
 
