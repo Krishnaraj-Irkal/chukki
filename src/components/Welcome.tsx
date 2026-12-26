@@ -49,6 +49,11 @@ export function Welcome({openExample}: {openExample:()=>void}) {
         <Shapes size={17} />
         Open example
       </button>
+      <div className="credit">
+        Made by Krishnaraj Irkal ·{" "}
+        <a href="https://github.com/Krishnaraj-Irkal" target="_blank" rel="noreferrer">GitHub</a>{" "}
+        <a href="https://www.linkedin.com/in/krishnaraj-irkal/" target="_blank" rel="noreferrer">LinkedIn</a>
+      </div>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { Check, CircleHelp, Magnet, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import type { Snap } from "../types/canvas";
+import { Socials } from "./Socials";
 
 type Props = {
   scale: number;
@@ -121,6 +122,7 @@ export function BoardControls({
         >
           <CircleHelp size={20} />
         </button>
+        <Socials />
       </div>
     </>
   )

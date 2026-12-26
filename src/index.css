@@ -133,9 +133,9 @@ kbd {
   .bottom.left .panel:first-child button:first-child::after {
     left:0;
   }
-  .bottom.right button:last-child::after {
-    right:0;
-  }
+  .bottom.right .help::after {
+  right: 0;
+}
 }
 
 @media (prefers-reduced-motion:reduce) {
