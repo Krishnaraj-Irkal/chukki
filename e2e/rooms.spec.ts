@@ -29,3 +29,46 @@ test("a guest draws in the room and the host can return to a private board", asy
     await guest.close();
   }
 })
+
+test("a dropped connection comes back by itself and sends the unsaved edit", async ({
+  page,
+}) => {
+  let drop = () => {};
+  let deaf = false;
+  await page.routeWebSocket(/chukki-live/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((message) => {
+      if (!deaf) server.send(message);
+    });
+    drop = () => {
+      deaf = false;
+      server.close();
+      ws.close({ code: 1011 });
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await page.getByRole("button", { name: "Start live room" }).click();
+  await expect(page.getByText("1 online", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  deaf = true;
+  await rectangle(page);
+  await expect(page.getByText("Syncing...")).toBeVisible();
+  drop();
+  await expect(page.getByRole("alert")).toContainText("Reconnecting");
+  await expect(page.getByRole("alert")).toBeHidden();
+  await expect(page.getByText(/^\d online$/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^\d online$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("button", { name: "PNG image" })).toBeEnabled();
+});
+
+test("an expired link explains what happened", async ({ page }) => {
+  await page.goto("/#room=" + crypto.randomUUID());
+  await expect(page.getByRole("alert")).toContainText("Room expired or not found");
+  await page.getByRole("button", { name: "Return to my board" }).click();
+  await expect(page.getByRole("button", { name: "Open example" })).toBeVisible();
+});

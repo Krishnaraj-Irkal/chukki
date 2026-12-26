@@ -195,3 +195,8 @@ test("export includes negative and offscreen shapes with padding", () => {
   });
   assert.throws(() => exportBounds([]));
 });
+
+test("every stroke width in the style bar is a valid shape", () => {
+  for (const width of [1, 2, 4, 7, 10, 15])
+    assert.equal(isPatch({ put: [{ ...rect, width }], remove: [] }), true);
+});

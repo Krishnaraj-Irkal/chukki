@@ -46,6 +46,7 @@ export function Dialog({
   async function copy() {
     try {
       await navigator.clipboard.writeText(location.href);
+      setLabel("Copied");
     } catch {
       link.current?.select();
       setLabel("Select and copy");
@@ -88,7 +89,7 @@ export function Dialog({
               GitHub
             </a>{" "}
             ·{" "}
-            <a href="https://www.linkedin.com/in/YOUR-LINKEDIN-ID" target="_blank" rel="noreferrer">
+            <a href="https://www.linkedin.com/in/krishnaraj-irkal" target="_blank" rel="noreferrer">
               LinkedIn
             </a>
           </p>
@@ -113,16 +114,13 @@ export function Dialog({
           <>
             {!room ? (
               <p>
-                Start a shared copy on this server. Your personal board stays
-                separate. Anyone with the link and access to this server can
-                edit the copy.
+                Everything on your board, including parts you can't see right
+                now, will be copied to a live room. Your personal board stays
+                separate.
               </p>
             ) : connected ? (
               <>
-                <p>
-                  Open this link in another tab to draw together. Anyone who can
-                  reach this server and has the link can edit.
-                </p>
+                  <p>Send this link to your friends to draw together.</p>
                 <input
                   readOnly
                   aria-label="Room link"
@@ -135,9 +133,9 @@ export function Dialog({
               <p>{error || "Connecting to the room..."}</p>
             )}
             <p className="note">
-              Local demo links work on this computer. Rooms expire 30 minutes
-              after everyone leaves or when the server stops. Export a copy to
-              keep it.
+              Anyone with the link can see and edit this room, so share it only
+              with people you trust. Rooms are deleted about 30 minutes after
+              everyone leaves. Export a copy to keep it.
             </p>
             <footer>
               {!room ? (
