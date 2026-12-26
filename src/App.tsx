@@ -1,24 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { BoardControls } from "./components/BoardControls";
 import { Toolbar, StyleBar } from "./components/Toolbar";
+import { Header } from "./components/Header";
 import { Dialog, type Panel } from "./components/Dialog";
+import { Welcome } from "./components/Welcome";
 import { useCanvas } from "./hooks/useCanvas";
-import { useHistory } from "./hooks/useHistory";
+import { useHistory, type Session } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
+import { example } from "./utils/example";
 import { origin, toScreen } from "./utils/geometry";
 import "./App.css";
-import { Welcome } from "./components/Welcome";
-import { example } from "./utils/example";
-import { Header } from "./components/Header";
 
-
-export default function App() {
-  const history = useHistory();
-  const { board, view, commit, error } = history;
+function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session) => void }) {
+  const { room } = session;
+  const history = useHistory(session);
+  const { board, view, commit, connected, error } = history;
+  const locked = !!room && !connected;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const ui = useCanvas(history, false, canvasRef);
+  const ui = useCanvas(history, locked, canvasRef);
   const { tool, editing } = ui;
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(session.seed ? "share" : null);
   const [snapOpen, setSnapOpen] = useState(false);
   const position = editing && toScreen({ x: editing.x1, y: editing.y1 }, view);
   const showStyle = ui.selection.length > 0 || (tool !== "hand" && tool !== "selection");
@@ -34,7 +35,6 @@ export default function App() {
     commit({ put: next.shapes, remove: [], title: next.title });
     ui.fit(next.shapes);
   }
-
   function clear() {
     setPanel(null);
     ui.chooseTool("selection");
@@ -60,11 +60,11 @@ export default function App() {
       >
         Drawing board
       </canvas>
-      {!board.shapes.length && !editing && tool === "selection" && (
+      {!board.shapes.length && !editing && tool === "selection" && !room && (
         <Welcome openExample={loadExample} />
       )}
       {editing && position && (
-        <textarea 
+        <textarea
           className="text-editor"
           aria-label="Edit text"
           autoFocus
@@ -88,12 +88,18 @@ export default function App() {
       <Header
         fit={() => ui.fit()}
         board={board}
+        room={room}
+        connected={connected}
+        count={history.count}
+        pending={history.pending}
         error={error}
+        share={roomsAvailable ? () => setPanel("share") : undefined}
+        leave={() => switchTo({ room: "" })}
         rename={(title) => commit({ title, put: [], remove: [] })}
         clear={() => setPanel("clear")}
       />
-      <Toolbar tool={tool} onToolChange={ui.chooseTool} />
-      {showStyle && !editing && (
+      {!locked && <Toolbar tool={tool} onToolChange={ui.chooseTool} />}
+      {!locked && showStyle && !editing && (
         <StyleBar
           style={ui.activeStyle}
           change={ui.changeStyle}
@@ -106,8 +112,8 @@ export default function App() {
         zoom={ui.zoom}
         fit={() => ui.fit()}
         step={ui.step}
-        undo={history.canUndo}
-        redo={history.canRedo}
+        undo={history.canUndo && !locked}
+        redo={history.canRedo && !locked}
         snap={ui.snap}
         setSnap={ui.setSnap}
         showSnap={snapOpen}
@@ -117,6 +123,7 @@ export default function App() {
       {error && (
         <div className="alert" role="alert">
           {error}
+          {room && <button onClick={() => location.reload()}>Rejoin</button>}
         </div>
       )}
       {panel && (
@@ -124,8 +131,42 @@ export default function App() {
           panel={panel}
           close={() => setPanel(null)}
           clear={clear}
+          connected={connected}
+          error={error}
+          room={room}
+          start={() => {
+            if (history.flush()) switchTo({ room: crypto.randomUUID(), seed: board });
+            else setPanel(null);
+          }}
         />
       )}
     </main>
-  )
+  );
+}
+
+const roomsAvailable = import.meta.env.DEV || import.meta.env.MODE === "rooms"
+
+function readSession(): Session {
+  if (!roomsAvailable) return { room: "" };
+  return { room: location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1] ?? "" };
+}
+
+export default function App() {
+  const [session, setSession] = useState<Session>(readSession);
+  useEffect(() => {
+    function onRoomLink() {
+      setSession(readSession());
+    }
+    window.addEventListener("hashchange", onRoomLink);
+    return () => window.removeEventListener("hashchange", onRoomLink);
+  }, []);
+  function switchTo(next: Session) {
+    history.replaceState(
+      null,
+      "",
+      location.pathname + location.search + (next.room ? "#room=" + next.room : ""),
+    );
+    setSession(next);
+  }
+  return <Editor key={session.room} session={session} switchTo={switchTo} />;
 }
