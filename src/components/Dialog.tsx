@@ -81,6 +81,18 @@ export function Dialog({
               <kbd>{key}</kbd>
             </div>
           ))}
+        {panel === "help" && (
+          <p className="note credit">
+            Made by Krishnaraj Irkal ·{" "}
+            <a href="https://github.com/Krishnaraj-Irkal" target="_blank" rel="noreferrer">
+              GitHub
+            </a>{" "}
+            ·{" "}
+            <a href="https://www.linkedin.com/in/YOUR-LINKEDIN-ID" target="_blank" rel="noreferrer">
+              LinkedIn
+            </a>
+          </p>
+        )}
         {panel === "clear" && (
           <>
             <p>
