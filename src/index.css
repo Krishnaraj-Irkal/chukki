@@ -133,7 +133,7 @@ kbd {
   .bottom.left .panel:first-child button:first-child::after {
     left:0;
   }
-  .bottom::before button:last-child::after {
+  .bottom.right button:last-child::after {
     right:0;
   }
 }

@@ -1,23 +1,99 @@
 # Chukki
 
-Chukki is a small drawing app built with React, TypeScript, Vite, and RoughJS. Pick **Line** or **Rectangle** and drag to draw. Pick **Selection** to move a shape, drag a rectangle corner, or move a line endpoint. Drawings live in the current tab and clear on reload.
+A browser whiteboard for sketching, arranging shapes and drawing with another person. Built with React, TypeScript, HTML Canvas and WebSockets.
 
 ## Run locally
 
-Use Node 22.21 or a compatible newer version and npm. From the directory containing `package-lock.json`, run the following commands.
+Use Node.js 22.21 or newer and npm. From the folder containing `package-lock.json`, run these commands.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the local address printed by Vite. To check the source and produce a production build, run the following.
+Open the local URL printed by Vite. The dev server runs the editor and the WebSocket room service. Fonts and icons ship with the app.
 
-```sh
-npm run lint
-npm run build
-```
+## Try it in a minute
+
+1. Choose **Open example** on a blank board. Every label, arrow and box is editable.
+2. Press **V** and drag a box around a card and its labels. Move the selection near another card to see the alignment guides. Hold **Alt** to move freely.
+3. Undo the move, then reload. The drawing, name, pan position and zoom return.
+4. Choose **Share → Start live room**. Open the link in a second tab and edit a label. Both tabs update. Choose **Leave** to return to your personal board.
+5. Choose **Export** to download a PNG or SVG of the complete drawing, including shapes outside the viewport. Selection handles and grid dots stay out of the image.
+
+## Controls
+
+| Action | Shortcut or gesture |
+| --- | --- |
+| Select or move | **V**, then click or drag a shape |
+| Select multiple | Shift-click to add or remove shapes, drag an enclosing box, or use Ctrl/Cmd+A |
+| Resize | Drag a rectangle corner or line endpoint |
+| Pencil, line, rectangle, text | **P**, **L**, **R**, **T** |
+| Edit existing text | Click the label with **V**. Enter starts a new line. Click outside or press Ctrl/Cmd+Enter to finish |
+| Pan | **H**, Space + drag, middle mouse drag or scroll |
+| Zoom | Ctrl/Cmd + scroll at the pointer or use the zoom buttons |
+| Fit the drawing | **F** or the board name menu |
+| Snap | Open **Snap** to toggle the 20-unit grid and shape alignment separately. Freehand strokes stay free |
+| Change colour or width | Pick a drawing tool or select shapes to open the style bar |
+| Delete selection | Delete or Backspace |
+| Undo and redo | Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Ctrl/Cmd+Y also redoes |
+| Cancel | Escape |
+| Rename or clear | Open the board name menu. Clearing requires confirmation and can be undone |
+
+## How it works
+
+- **Rendering** — The editor stores plain shape data with stable IDs. RoughJS uses a stable seed for lines and rectangles. Perfect Freehand builds pencil outlines. The canvas renderer and SVG exporter share the same paths.
+- **Interaction** — Pointer events track each gesture. The renderer previews the move and commits one edit on release. Hit testing starts at the topmost shape. Snapping compares the moving box with other edges and centres using a six-screen-pixel threshold.
+- **History** — Each edit records the changes needed to undo it, including the stacking order of deleted shapes. The last 100 actions are available during the session. Text editing uses the browser’s native undo.
+- **Saving** — One personal board lives in this browser’s local storage under `chukki.board.v1`. Closing a tab flushes pending changes. Clearing site data removes the board. Export images before clearing storage or switching devices. Open a live room for concurrent editing.
+- **Collaboration** — A room starts with a copy of the personal board. The server orders edits and confirms them to the sender. Different shapes merge independently. For the same shape, the last edit received wins. Remote edits invalidate conflicting undo entries. Pan, zoom and selection stay private.
+
+### Local demo limits
+
+Room links on localhost work on the same computer. Anyone who can reach the server and has a room link can edit. Rooms use memory and expire 30 minutes after the last participant leaves or when the server stops. The server limits messages to 4 MiB. A disconnected room becomes read-only. Export your visible copy before rejoining if you have unsynchronised edits.
+
+The Vite development and preview servers include the room service. The default production build hides Share. For a local collaboration preview only, run `npm run build -- --mode rooms` before `npm run preview`. Use the regular `npm run build` on static hosts. Serving `dist/` alone supports solo editing. A public collaboration service would also need a hosted WebSocket server, access controls, rate limits and durable room storage.
+
+## Verification
+
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Node tests for geometry, gestures, history, saved data, paths, SVG output and real WebSocket clients on loopback |
+| `npm run lint` | ESLint and React Hooks rules |
+| `npm run test:e2e` | Type-check the Playwright suite and run 14 Chromium tests against the local dev server |
+| `npm run test:preview` | Build the site and run one more Chromium test against the static app, including a room link |
+| `npm run build` | TypeScript checks and a production build |
+| `npm run preview` | Local preview of the latest build |
+| `npm run bench` | Repeated pencil path preparation with and without caching |
+
+### Browser tests
+
+After `npm ci`, run `npx playwright install chromium --only-shell` once. Leave ports 5187 and 4187 free. Playwright starts and stops Vite for you. Run `npm run test:e2e`, then `npm run test:preview`. Open the most recent report with `npx playwright show-report`. A failed test includes a screenshot and a trace. The next run replaces the report.
+
+The [browser tests](e2e) check drawing pixels, group undo, text shortcuts, pan, zoom, persistence, snapping, the example, touch emulation and downloaded files. Two separate browser sessions exercise the local room. The [production check](e2e-preview/static.spec.ts) exercises the solo build used for hosting. The [GitHub Actions workflow](.github/workflows/quality.yml) runs on pull requests and pushes to main.
+
+For the browser export check, run `npm run dev` and open [the export test](http://localhost:5173/tests/export.html) on the dev server. Adjust the host and port to match Vite. The page decodes a real PNG and SVG, checks their dimensions and looks for visible drawing pixels.
+
+## Rendering benchmark
+
+The original renderer rebuilt pencil outlines and parsed a new `Path2D` on every redraw. Chukki now caches both using weak references. Editing a stroke creates a new object, so the next draw builds a fresh path. The renderer skips offscreen shapes and schedules drawing with `requestAnimationFrame`.
+
+The benchmark uses 1,000 unchanged strokes with 48 points each. It warms both paths and reports the median of 11 passes. One local run on Node.js 25.2.1 measured **122.363 ms** to rebuild the paths and **0.084 ms** to reuse them. This measures JavaScript path preparation only. It excludes canvas painting, React updates and network time. Results vary by machine.
+
+## Code map
+
+| Location | Responsibility |
+| --- | --- |
+| [App.tsx](src/App.tsx) | Board session, editor and controls |
+| [Components](src/components) | Toolbar, style controls, board menus and dialogs |
+| [useCanvas](src/hooks/useCanvas.ts) | Pointer and keyboard interaction |
+| [useHistory](src/hooks/useHistory.ts) | Undo, redo, persistence and room synchronisation |
+| [Geometry](src/utils/geometry.ts) and [snapping](src/utils/snapping.ts) | Hit testing, transforms and alignment |
+| [Rendering](src/utils/renderBoard.ts) and [export](src/utils/exportBoard.ts) | Visible drawing and image generation |
+| [Room server](server/rooms.ts) | WebSocket connections and room lifecycle |
 
 ## Project background
 
-This portfolio app began by following Redhwan Nacef’s drawing-app lessons. The canvas drawing and manipulation code follows that series. [Video playlist](https://www.youtube.com/playlist?list=PLSxgVLtIB0IFmQGuVMSE_wDHPW5rq4Ik7) · [Tutorial companion source](https://github.com/redhwannacef/youtube-tutorials/tree/main/excalidraw-tutorial)
+Chukki began with Redhwan Nacef’s drawing-app lessons. The original drawing and manipulation code followed that series. This version extends it with multi-selection, snapping, persistent boards, shared rooms, cached rendering, export and automated tests.
+
+[Video playlist](https://www.youtube.com/playlist?list=PLSxgVLtIB0IFmQGuVMSE_wDHPW5rq4Ik7) · [Tutorial companion source](https://github.com/redhwannacef/youtube-tutorials/tree/main/excalidraw-tutorial)

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Users, X } from "lucide-react";
-export type panel = "help" | "share" | "clear";
+export type Panel = "help" | "share" | "clear";
 
-export type Panel = "help" | "clear";
 const shortcuts = [
   ["Select / pan", "V / H"],
   ["Pencil / line", "P / L"],
