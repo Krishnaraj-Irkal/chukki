@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test",
     "bench": "node --experimental-strip-types scripts/bench.mjs",
-    "test:e2e": "tsc -p tsconfig.e2e.json && playwright test"
+    "test:e2e": "tsc -p tsconfig.e2e.json && playwright test",
+    "test:preview": "npm run build && playwright test --config=playwright.preview.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
