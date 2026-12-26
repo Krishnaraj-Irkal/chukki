@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-
+  
 permissions:
   contents: read
 
@@ -28,7 +28,7 @@ jobs:
         run: npm run test:e2e
       - name: Build and check the static app
         run: npm run test:preview
-      - name: Keep the failed browser report for one week
+      - name: Keep the dailed browser report for one week
         if: failure()
         uses: actions/upload-artifact@v5
         with:
