@@ -24,7 +24,7 @@ type Props = {
   connected: boolean;
   count: number;
   pending: number;
-  share: () => void;
+  share?: () => void;
   leave: () => void;
   rename: (title: string) => void;
   clear: () => void;
@@ -188,10 +188,10 @@ export function Header({
             <span>Leave</span>
           </button>
         )}
-        <button className="outline share" aria-label="Share" onClick={share}>
+        {share && <button className="outline share" aria-label="Share" onClick={share}>
           <Share2 size={17} />
           <span>Share</span>
-        </button>
+        </button>}
         <div className="anchor" data-header-menu="">
           <button
             className="primary"
