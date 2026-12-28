@@ -114,6 +114,17 @@ export function applyPatch(board: Board, patch: Patch): Board {
   return { title: patch.title ?? board.title, shapes: next };
 }
 
+/** Checks and applies an edit. Every browser must reach the same answer. */
+export function applyChecked(board: Board, patch: unknown): Board | undefined {
+  if (!isPatch(patch)) return;
+  const next = applyPatch(board, patch);
+  return next.shapes.length <= 10000 ? next : undefined;
+}
+
+export const MAX_BYTES = 4 * 1024 * 1024 - 1024;
+export const byteSize = (board: Board) =>
+  new TextEncoder().encode(JSON.stringify(board)).length;
+
 export function inverse(board: Board, patch: Patch): Patch {
   const oldIds = new Set(board.shapes.map((s) => s.id));
   const changed = new Set([...patch.remove, ...patch.put.map((s) => s.id)]);
