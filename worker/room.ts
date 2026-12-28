@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { roomId } from "../src/utils/roomLink.ts";
+import { closeCode, visitorKey } from "./limits.ts";
 
 // The server cannot read boards or edits. It stores them scrambled, keeps
 // them in order and decides who may send them. Browsers check the contents.
@@ -13,9 +14,9 @@ const TIDY_WAIT = 5000;
 const ROOM_TTL = 30 * 60 * 1000;
 const SILENT = 3 * 60 * 1000;
 const MAX_PEOPLE = 20;
-const BURST = 120;
-const EDITS_PER_SECOND = 20;
-const COST_UNIT = 64 * 1024; // Every 64 KB costs as much as one more edit.
+const BURST = 300;
+const EDITS_PER_SECOND = 5;
+const COST_UNIT = 24 * 1024; // Every 24 KB costs as much as one more edit.
 
 /** Kept with each socket, so it survives while the room sleeps. */
 type Member = {
@@ -66,12 +67,20 @@ export class Room extends DurableObject<Env> {
       viewer: path.startsWith("/chukki-live/view/"),
       room: path.split("/").pop(),
       openedAt: Date.now(),
-      visitor: request.headers.get("CF-Connecting-IP") ?? "local",
+      visitor: visitorKey(request.headers.get("CF-Connecting-IP")),
     } satisfies Member);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    try {
+      await this.receive(ws, raw);
+    } catch (error) {
+      ws.close(closeCode(error), "Live rooms are unavailable");
+    }
+  }
+
+  private async receive(ws: WebSocket, raw: string | ArrayBuffer) {
     if (typeof raw !== "string") return ws.close(1008, "Invalid message");
     if (raw.length > LIMIT) return ws.close(1009, "Message is too large");
     // A board the room asked for is free. Anything else uses up the limit.
@@ -103,6 +112,7 @@ export class Room extends DurableObject<Env> {
       const ack = JSON.stringify({ type: "ack", tidy: this.askToTidy(ws) });
       const edit = JSON.stringify({ type: "edit", data: message.data });
       for (const peer of this.members()) peer.send(peer === ws ? ack : edit);
+      this.ctx.waitUntil(this.countEdit(ws));
     } else ws.close(1008, "Invalid edit");
   }
 
@@ -158,7 +168,11 @@ export class Room extends DurableObject<Env> {
       members.filter((m) => details(m).viewer === viewer).length >= MAX_PEOPLE
     )
       return ws.close(1008, "This room has too many people");
-    ws.serializeAttachment({ viewer, joinedAt: Date.now() } satisfies Member);
+    ws.serializeAttachment({
+      viewer,
+      visitor,
+      joinedAt: Date.now(),
+    } satisfies Member);
     ws.send(JSON.stringify({ type: "board", ...this.read() }));
     this.announce();
     if (!members.length) await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
@@ -194,6 +208,16 @@ export class Room extends DurableObject<Env> {
     const left = Math.min(BURST, last.left + refill) - 1 - size / COST_UNIT;
     this.budgets.set(ws, { left, at: now });
     return left >= 0;
+  }
+
+  /**
+   * Limits one visitor across all rooms and connections. It runs after the
+   * edit, because waiting for the answer first could put edits out of order.
+   */
+  private async countEdit(ws: WebSocket) {
+    const key = details(ws).visitor ?? "local";
+    const { success } = await this.env.EDIT_LIMIT.limit({ key });
+    if (!success) ws.close(1013, "Too many edits. Try again in a minute.");
   }
 
   /** Picks up where the room left off after it has been asleep. */

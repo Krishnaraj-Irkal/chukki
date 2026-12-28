@@ -151,3 +151,26 @@ test("the server never receives the board or the secret in readable form", async
     await guest.close();
   }
 });
+
+test("a used-up free limit is explained and the drawing can be exported", async ({
+  page,
+}) => {
+  let pause = () => {};
+  await page.routeWebSocket(/chukki-live/, (ws) => {
+    ws.connectToServer();
+    pause = () => ws.close({ code: 4001 });
+  });
+  await page.goto("/");
+  await rectangle(page);
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await page.getByRole("button", { name: "Start live room" }).click();
+  await expect(page.getByText("1 online", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  pause();
+  await expect(page.getByRole("alert")).toContainText("Live rooms are paused until");
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("button", { name: "PNG image" })).toBeEnabled();
+  await page.getByRole("button", { name: "Return to my board" }).click();
+  await expect(page.getByText("Saved locally")).toBeVisible();
+  await expectInk(page, 350, 260);
+});
