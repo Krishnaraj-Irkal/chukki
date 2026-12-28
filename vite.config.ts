@@ -4,5 +4,5 @@ import { defineConfig } from "vite";
 
 // The Cloudflare plugin runs the real room code in dev and preview too.
 export default defineConfig({
-  plugins: [react(), cloudflare()],
+  plugins: [react(), cloudflare({ persistState: false })],
 });
