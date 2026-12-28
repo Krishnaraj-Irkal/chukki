@@ -127,7 +127,7 @@ export function useCanvas(
     event.currentTarget.setPointerCapture(event.pointerId);
     const p = toWorld(pos(event), view);
     const base = { start: p, pointer: event.pointerId };
-    if (tool === "hand" || space.current || event.button === 1) {
+    if (locked || tool === "hand" || space.current || event.button === 1) {
       setPanning(true);
       gesture.current = {
         ...base,
@@ -137,7 +137,6 @@ export function useCanvas(
       };
       return;
     }
-    if (locked) return;
     const settings = event.altKey ? off : snap;
     if (tool !== "selection") {
       const start =
@@ -350,7 +349,7 @@ export function useCanvas(
     step,
     cursor: panning
       ? "grabbing"
-      : tool === "hand"
+      : locked || tool === "hand"
         ? "grab"
         : tool === "selection"
           ? hover || "default"

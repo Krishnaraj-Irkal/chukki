@@ -1,5 +1,6 @@
 interface Env {
   JOIN_LIMIT: RateLimit;
+  CREATE_LIMIT: RateLimit;
 }
 
 declare namespace Cloudflare {
