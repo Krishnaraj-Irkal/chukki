@@ -726,3 +726,22 @@ footer {
     white-space: nowrap;
   }
 }
+
+/* Phones: colours on one row, line sizes on the next. */
+@media (max-width: 540px) {
+  .style {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+  }
+  .style button {
+    width: 36px;
+    min-height: 36px;
+  }
+  .style i:first-of-type {
+    width: 100%;
+    height: 0;
+    margin: 0;
+  }
+}
