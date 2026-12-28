@@ -42,8 +42,11 @@ after(async () => {
 });
 
 let visitors = 0;
+// New addresses each run, because the limits remember visitors for a minute.
+const network = "10." + Math.floor(Math.random() * 256) + ".";
+
 /** Each connection counts as a new visitor, unless the test names one. */
-function open(id, origin = "http://" + host, visitor = "10.1.0." + ++visitors) {
+function open(id, origin = "http://" + host, visitor = network + "0." + ++visitors) {
   const ws = new WebSocket("ws://" + host + "/chukki-live/" + id, {
     origin,
     headers: { "CF-Connecting-IP": visitor },
@@ -179,7 +182,7 @@ test("silent connections cannot lock people out of a room", options, async () =>
   await a.take("board");
   const silent = [];
   for (let i = 0; i < 40; i++) {
-    const ws = open(room, undefined, "10.0.1." + (i % 2));
+    const ws = open(room, undefined, network + "1." + (i % 2));
     await once(ws, "open");
     silent.push(ws);
   }
@@ -204,7 +207,7 @@ test("one visitor cannot create rooms without limit", options, async () => {
   const data = await cipher.seal("board", seed);
   for (let i = 0; i < 15; i++) {
     const room = await newRoom();
-    const ws = open(room, undefined, "10.0.2.1");
+    const ws = open(room, undefined, network + "2.1");
     await once(ws, "open");
     ws.send(JSON.stringify({ type: "join", data, key: keys.get(room) }));
     const reply = await Promise.race([
@@ -309,9 +312,9 @@ test("encryption uses a fresh pattern each time and detects changes", async () =
 test("one visitor shares an edit limit across all connections", options, async () => {
   const data = await cipher.seal("edit", { put: [], remove: [] });
   const sockets = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     const room = await newRoom();
-    const ws = open(room, undefined, "10.0.3.1");
+    const ws = open(room, undefined, network + "3.1");
     await once(ws, "open");
     ws.send(JSON.stringify({
       type: "join",
@@ -323,7 +326,7 @@ test("one visitor shares an edit limit across all connections", options, async (
   }
   const closed = Promise.race(sockets.map((ws) => once(ws, "close")));
   for (const ws of sockets)
-    for (let i = 0; i < 250; i++) ws.send(JSON.stringify({ type: "edit", data }));
+    for (let i = 0; i < 290; i++) ws.send(JSON.stringify({ type: "edit", data }));
   assert.equal((await closed)[0], 1013);
 });
 

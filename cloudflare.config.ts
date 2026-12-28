@@ -24,7 +24,6 @@ export default defineConfig({
       EDIT_LIMIT: bindings.rateLimit({
         namespace: "1003",
         simple: { limit: 600, period: 60 },
-        simple: { limit: 10, period: 60 },
       }),
     },
     exports: {
