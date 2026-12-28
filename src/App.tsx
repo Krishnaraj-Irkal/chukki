@@ -12,10 +12,10 @@ import { origin, toScreen } from "./utils/geometry";
 import "./App.css";
 
 function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session) => void }) {
-  const { room } = session;
+  const { room, viewOnly = false } = session;
   const history = useHistory(session);
   const { board, view, commit, connected, error } = history;
-  const locked = !!room && !connected;
+  const locked = !!room && (!connected || viewOnly);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ui = useCanvas(history, locked, canvasRef);
   const { tool, editing } = ui;
@@ -93,6 +93,7 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
         count={history.count}
         pending={history.pending}
         error={error}
+        viewOnly={viewOnly}
         share={() => setPanel("share")}
         leave={() => switchTo({ room: "" })}
         rename={(title) => commit({ title, put: [], remove: [] })}
@@ -134,6 +135,7 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
           connected={connected}
           error={error}
           room={room}
+          viewOnly={viewOnly}
           start={() => {
             if (history.flush()) switchTo({ room: crypto.randomUUID(), seed: board });
             else setPanel(null);
@@ -145,6 +147,8 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
 }
 
 function readSession(): Session {
+  const view = location.hash.match(/^#view=([a-f0-9]{64})$/)?.[1];
+  if (view) return { room: view, viewOnly: true };
   return { room: location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1] ?? "" };
 }
 

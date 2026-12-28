@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, Users, X } from "lucide-react";
+import { Copy, Eye, Users, X } from "lucide-react";
+import { viewId } from "../utils/roomLink.ts";
 export type Panel = "help" | "share" | "clear";
 
 const shortcuts = [
@@ -23,6 +24,7 @@ type Props = {
   start: () => void;
   clear: () => void;
   room: string;
+  viewOnly: boolean;
   connected: boolean;
   error: string;
 };
@@ -33,23 +35,39 @@ export function Dialog({
   clear,
   start,
   room,
+  viewOnly,
   connected,
   error,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const link = useRef<HTMLInputElement>(null);
-  const [label, setLabel] = useState("Copy link");
+  const editField = useRef<HTMLInputElement>(null);
+  const viewField = useRef<HTMLInputElement>(null);
+  const [viewLink, setViewLink] = useState("");
+  const [copied, setCopied] = useState({ link: "", label: "" });
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
 
-  async function copy() {
+  useEffect(() => {
+    if (!room) return;
+    let active = true;
+    const base = location.href.split("#")[0] + "#view=";
+    Promise.resolve(viewOnly ? room : viewId(room)).then((id) => {
+      if (active) setViewLink(base + id);
+    });
+    return () => {
+      active = false;
+    };
+  }, [room, viewOnly]);
+
+  async function copy(field: HTMLInputElement | null) {
+    if (!field) return;
     try {
-      await navigator.clipboard.writeText(location.href);
-      setLabel("Copied");
+      await navigator.clipboard.writeText(field.value);
+      setCopied({ link: field.value, label: "Copied" });
     } catch {
-      link.current?.select();
-      setLabel("Select and copy");
+      field.select();
+      setCopied({ link: field.value, label: "Select and copy" });
     }
   }
 
@@ -120,12 +138,24 @@ export function Dialog({
               </p>
             ) : connected ? (
               <>
-                  <p>Send this link to your friends to draw together.</p>
-                <input
-                  readOnly
-                  aria-label="Room link"
-                  ref={link}
-                  value={location.href}
+                  {!viewOnly && (
+                    <>
+                      <p>Edit link: people can draw, change and erase.</p>
+                      <input
+                        readOnly
+                        aria-label="Room link"
+                        ref={editField}
+                        value={location.href}
+                        onFocus={(e) => e.target.select()}
+                      />
+                    </>
+                  )}
+                  <p>View-only link: people can watch, but not change anything.</p>
+                  <input
+                    readOnly
+                    aria-label="View-only link"
+                    ref={viewField}
+                    value={viewLink}
                   onFocus={(e) => e.target.select()}
                 />
               </>
@@ -133,8 +163,8 @@ export function Dialog({
               <p>{error || "Connecting to the room..."}</p>
             )}
             <p className="note">
-              Anyone with the link can see and edit this room, so share it only
-              with people you trust. Rooms are deleted about 30 minutes after
+              Links can be forwarded, so give the edit link only to people you
+              trust. Rooms are deleted about 30 minutes after
               everyone leaves. Export a copy to keep it.
             </p>
             <footer>
@@ -144,10 +174,29 @@ export function Dialog({
                   Start live room
                 </button>
               ) : connected ? (
-                <button className="primary" onClick={copy}>
-                  <Copy />
-                  {label}
-                </button>
+                  <>
+                    <button
+                      className="outline"
+                      disabled={!viewLink}
+                      onClick={() => copy(viewField.current)}
+                    >
+                      <Eye />
+                      {copied.link === viewLink && copied.label
+                        ? copied.label
+                        : "Copy view-only link"}
+                    </button>
+                    {!viewOnly && (
+                      <button
+                        className="primary"
+                        onClick={() => copy(editField.current)}
+                      >
+                        <Copy />
+                        {copied.link === location.href && copied.label
+                          ? copied.label
+                          : "Copy edit link"}
+                      </button>
+                    )}
+                  </>
               ) : null}
             </footer>
           </>

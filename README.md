@@ -64,11 +64,12 @@ The command builds the app, uploads it and prints the public URL. It works on th
 ## Privacy and security
 
 - Personal boards stay in the browser. Starting a room copies the whole board to Cloudflare.
-- Anyone with a room link can view and edit that room. There are no accounts. Share links only with people you trust.
+- Each room has two links. The edit link lets people draw and erase. The view-only link lets them watch, and the server refuses their edits. There are no accounts, so give the edit link only to people you trust.
+- The view-only ID is a one-way SHA-256 hash of the edit ID, so viewers cannot work out the edit link.
 - The room ID sits after the `#` in the link, so it is not sent when the page loads. It is part of the WebSocket address, so request logging is switched off in the config.
 - A room is deleted about 30 minutes after the last person leaves. Rooms are not end-to-end encrypted.
 - The server validates every edit and accepts browser connections only from its own site.
-- Limits: 20 people per room, 4 MiB per board, 10,000 shapes, bursts of 120 messages per person, and about 30 new connections per visitor per minute.
+- Limits: 20 editors and 20 viewers per room, about 10 new rooms per visitor per minute, 4 MiB per board, 10,000 shapes, bursts of 120 messages per person, and about 30 new connections per visitor per minute.
 - [Security headers](public/_headers) block outside scripts and stop other sites from embedding the app.
 
 ## Verification

@@ -9,9 +9,18 @@ const SILENT = 3 * 60 * 1000;
 const MAX_PEOPLE = 20;
 const BURST = 120;
 const EDITS_PER_SECOND = 20;
+const COST_UNIT = 64 * 1024; // Every 64 KB costs as much as one more edit.
 
 /** Kept with each socket, so it survives while the room sleeps. */
-type Member = { joinedAt: number };
+type Member = {
+  viewer: boolean;
+  joinedAt?: number;
+  openedAt?: number;
+  visitor?: string;
+};
+
+const details = (ws: WebSocket) =>
+  (ws.deserializeAttachment() ?? { viewer: true }) as Member;
 
 /** One live room. Cloudflare runs exactly one of these for each room ID. */
 export class Room extends DurableObject<Env> {
@@ -27,18 +36,29 @@ export class Room extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(() => this.load());
   }
 
-  async fetch(): Promise<Response> {
-    if (this.ctx.getWebSockets().length >= MAX_PEOPLE * 2)
-      return new Response("Room is busy", { status: 503 });
+  async fetch(request: Request): Promise<Response> {
+    // Connections that never join must not keep real visitors out.
+    const waiting = this.ctx
+      .getWebSockets()
+      .filter((ws) => ws.readyState === WebSocket.OPEN && !details(ws).joinedAt)
+      .sort((a, b) => (details(a).openedAt ?? 0) - (details(b).openedAt ?? 0));
+    while (waiting.length >= MAX_PEOPLE)
+      waiting.shift()!.close(1013, "Took too long to join");
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({
+      // index.ts has already checked that the path is one of the two link types.
+      viewer: new URL(request.url).pathname.startsWith("/chukki-live/view/"),
+      openedAt: Date.now(),
+      visitor: request.headers.get("CF-Connecting-IP") ?? "local",
+    } satisfies Member);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (typeof raw !== "string") return ws.close(1008, "Invalid message");
     if (raw.length > LIMIT) return ws.close(1009, "Message is too large");
-    if (!this.spend(ws)) return ws.close(1008, "Too many edits at once");
+    if (!this.spend(ws, raw.length)) return ws.close(1008, "Too many edits at once");
 
     let message;
     try {
@@ -46,8 +66,9 @@ export class Room extends DurableObject<Env> {
     } catch {
       return ws.close(1008, "Invalid message");
     }
-    if (!ws.deserializeAttachment()) return this.join(ws, message);
+    if (!details(ws).joinedAt) return this.join(ws, message);
 
+    if (details(ws).viewer) return ws.close(1008, "This link is view only");
     if (!this.board || message?.type !== "edit" || !isPatch(message.patch))
       return ws.close(1008, "Invalid edit");
     const board = applyPatch(this.board, message.patch);
@@ -70,7 +91,7 @@ export class Room extends DurableObject<Env> {
   async alarm() {
     const wasEmpty = !this.members().length;
     for (const ws of this.members()) {
-      const { joinedAt } = ws.deserializeAttachment() as Member;
+      const { joinedAt = 0 } = details(ws);
       const heard = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime();
       if (Date.now() - Math.max(joinedAt, heard ?? 0) < SILENT) continue;
       await this.leave(ws);
@@ -84,22 +105,31 @@ export class Room extends DurableObject<Env> {
 
   private async join(ws: WebSocket, message: { type?: string; seed?: unknown }) {
     if (message?.type !== "join") return ws.close(1008, "Join first");
-    const people = this.members().length;
-    if (people >= MAX_PEOPLE)
-      return ws.close(1008, "This room has too many people");
+    const { viewer } = details(ws);
+    const seed = viewer ? undefined : message.seed;
     if (!this.board) {
-      if (!isBoard(message.seed))
-        return ws.close(1008, "Room expired or not found");
-      if (!this.save(message.seed)) return ws.close(1009, "Board is too large");
+      if (!isBoard(seed)) return ws.close(1008, "Room expired or not found");
+      const key = details(ws).visitor ?? "local";
+      const { success } = await this.env.CREATE_LIMIT.limit({ key });
+      if (!success)
+        return ws.close(1008, "Too many new rooms. Try again in a minute.");
+      if (ws.readyState !== WebSocket.OPEN) return;
     }
-    ws.serializeAttachment({ joinedAt: Date.now() } satisfies Member);
+    const members = this.members();
+    // Counted separately, so viewers cannot take the places of editors.
+    if (members.filter((m) => details(m).viewer === viewer).length >= MAX_PEOPLE)
+      return ws.close(1008, "This room has too many people");
+    // Checked again, because someone else may have created the room meanwhile.
+    if (!this.board && !(isBoard(seed) && this.save(seed)))
+      return ws.close(1009, "Board is too large");
+    ws.serializeAttachment({ viewer, joinedAt: Date.now() } satisfies Member);
     ws.send(JSON.stringify({ type: "board", board: this.board }));
     this.announce();
-    if (!people) await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
+    if (!members.length) await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
   }
 
   private async leave(ws: WebSocket) {
-    if (!ws.deserializeAttachment()) return;
+    if (!details(ws).joinedAt) return;
     ws.serializeAttachment(null);
     this.announce();
     if (!this.members().length)
@@ -111,7 +141,7 @@ export class Room extends DurableObject<Env> {
       .getWebSockets()
       .filter(
         (ws) =>
-          ws.readyState === WebSocket.OPEN && ws.deserializeAttachment(),
+          ws.readyState === WebSocket.OPEN && !!details(ws).joinedAt,
       );
   }
 
@@ -122,11 +152,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Allows short bursts, but stops a script from flooding the room. */
-  private spend(ws: WebSocket) {
+  private spend(ws: WebSocket, size: number) {
     const now = Date.now();
     const last = this.budgets.get(ws) ?? { left: BURST, at: now };
     const refill = ((now - last.at) / 1000) * EDITS_PER_SECOND;
-    const left = Math.min(BURST, last.left + refill) - 1;
+    const left = Math.min(BURST, last.left + refill) - 1 - size / COST_UNIT;
     this.budgets.set(ws, { left, at: now });
     return left >= 0;
   }

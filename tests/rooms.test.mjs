@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "vite";
 import { WebSocket } from "ws";
+import { viewId } from "../src/utils/roomLink.ts";
 
 const seed = { title: "room", shapes: [] };
 const options = { timeout: 15000 };
@@ -29,8 +30,11 @@ after(async () => {
   await server.close();
 });
 
-function open(id, origin = "http://" + host) {
-  const ws = new WebSocket("ws://" + host + "/chukki-live/" + id, { origin });
+function open(id, origin = "http://" + host, visitor = "10.0.0.1") {
+  const ws = new WebSocket("ws://" + host + "/chukki-live/" + id, {
+    origin,
+    headers: { "CF-Connecting-IP": visitor },
+  });
   clients.push(ws);
   return ws;
 }
@@ -134,4 +138,65 @@ test("heartbeats are answered and a flood is cut off", options, async () => {
   for (let i = 0; i < 400; i++)
     a.send({ type: "edit", patch: { put: [], remove: [], title: "t" + i } });
   assert.deepEqual(await a.closed, [1008, "Too many edits at once"]);
+});
+
+test("silent connections cannot lock people out of a room", options, async () => {
+  const room = crypto.randomUUID();
+  const a = await join(room, seed);
+  await a.take("board");
+  const silent = [];
+  for (let i = 0; i < 40; i++) {
+    const ws = open(room, undefined, "10.0.1." + (i % 2));
+    await once(ws, "open");
+    silent.push(ws);
+  }
+  const b = await join(room);
+  assert.deepEqual((await b.take("board")).board, seed);
+  assert.equal(silent[39].readyState, WebSocket.OPEN);
+  assert.equal(a.ws.readyState, WebSocket.OPEN);
+});
+
+test("very large edits use up the limit faster", options, async () => {
+  const a = await join(crypto.randomUUID(), seed);
+  await a.take("board");
+  const points = Array.from({ length: 45000 }, (_, i) => ({ x: i + 0.123456, y: i }));
+  const patch = { put: [{ ...dot("big"), points }], remove: [] };
+  for (let i = 0; i < 20; i++) a.send({ type: "edit", patch });
+  assert.deepEqual(await a.closed, [1008, "Too many edits at once"]);
+});
+
+test("one visitor cannot create rooms without limit", options, async () => {
+  const reasons = [];
+  for (let i = 0; i < 15; i++) {
+    const ws = open(crypto.randomUUID(), undefined, "10.0.2.1");
+    await once(ws, "open");
+    ws.send(JSON.stringify({ type: "join", seed }));
+    const reply = await Promise.race([
+      once(ws, "message").then(() => "joined"),
+      once(ws, "close").then(([, why]) => String(why)),
+    ]);
+    reasons.push(reply);
+  }
+  assert.equal(reasons[0], "joined");
+  assert.equal(reasons.at(-1), "Too many new rooms. Try again in a minute.");
+});
+
+test("a view-only link shows live edits but cannot change the board", options, async () => {
+  const room = crypto.randomUUID();
+  const view = "view/" + (await viewId(room));
+  const early = await join(view, seed);
+  assert.deepEqual(await early.closed, [1008, "Room expired or not found"]);
+
+  const editor = await join(room, seed);
+  await editor.take("board");
+  const viewer = await join(view);
+  assert.deepEqual((await viewer.take("board")).board, seed);
+  const patch = { put: [dot("live")], remove: [] };
+  editor.send({ type: "edit", patch });
+  assert.deepEqual((await viewer.take("edit")).patch, patch);
+
+  viewer.send({ type: "edit", patch: { put: [], remove: ["live"] } });
+  assert.deepEqual(await viewer.closed, [1008, "This link is view only"]);
+  const later = await join(room);
+  assert.equal((await later.take("board")).board.shapes[0].id, "live");
 });

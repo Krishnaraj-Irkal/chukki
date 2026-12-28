@@ -72,3 +72,45 @@ test("an expired link explains what happened", async ({ page }) => {
   await page.getByRole("button", { name: "Return to my board" }).click();
   await expect(page.getByRole("button", { name: "Open example" })).toBeVisible();
 });
+
+test("a view-only guest can watch and move around but not edit", async ({
+  page: host,
+  browser,
+}) => {
+  await host.goto("/");
+  await host.getByRole("button", { name: "Share", exact: true }).click();
+  await host.getByRole("button", { name: "Start live room" }).click();
+  const field = host.getByRole("textbox", { name: "View-only link" });
+  await expect(field).toHaveValue(/#view=[a-f0-9]{64}$/);
+  const url = await field.inputValue();
+  await host.getByRole("button", { name: "Close", exact: true }).click();
+
+  const guest = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  try {
+    await guest.goto(url);
+    await expect(guest.getByText("View only", { exact: true })).toBeVisible();
+    await expect(host.getByText("2 online", { exact: true })).toBeVisible();
+    await expect(guest.getByRole("group", { name: "Drawing tools" })).toBeHidden();
+    await rectangle(host);
+    await expectInk(guest, 350, 260);
+
+    await guest.keyboard.press("Control+a");
+    await guest.keyboard.press("Delete");
+    await guest.getByRole("button", { name: /^Board options/ }).click();
+    await expect(guest.getByRole("button", { name: "Clear board" })).toBeDisabled();
+    await expect(guest.getByRole("button", { name: "Rename board" })).toBeDisabled();
+    await guest.keyboard.press("Escape");
+    await guest.mouse.move(700, 600);
+    await guest.mouse.down();
+    await guest.mouse.move(700, 680, { steps: 4 });
+    await guest.mouse.up();
+    await expectInk(guest, 350, 340);
+    await expectInk(host, 350, 260);
+
+    await guest.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(guest.getByRole("textbox", { name: "View-only link" })).toHaveValue(url);
+    await expect(guest.getByRole("textbox", { name: "Room link" })).toHaveCount(0);
+  } finally {
+    await guest.close();
+  }
+});

@@ -29,6 +29,7 @@ type Props = {
   rename: (title: string) => void;
   clear: () => void;
   fit: () => void;
+  viewOnly: boolean;
 };
 
 export function Header({
@@ -36,6 +37,7 @@ export function Header({
   error,
   room,
   connected,
+  viewOnly,
   count,
   pending,
   share,
@@ -47,7 +49,7 @@ export function Header({
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<"board" | "export" | null>(null);
   const [failed, setFailed] = useState(false);
-  const locked = !!room && !connected;
+  const locked = !!room && (!connected || viewOnly);
 
   useEffect(() => {
     if (!menu) return;
@@ -171,6 +173,8 @@ export function Header({
                 ? connected
                   ? pending
                     ? "Syncing..."
+                    : viewOnly
+                      ? "View only"
                     : count + " online"
                   : "Connecting..."
                 : "Saved locally"}
