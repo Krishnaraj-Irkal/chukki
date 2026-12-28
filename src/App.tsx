@@ -7,13 +7,14 @@ import { Welcome } from "./components/Welcome";
 import { useCanvas } from "./hooks/useCanvas";
 import { useHistory, type Session } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
+import { newSecret } from "./utils/encryption";
 import { example } from "./utils/example";
 import { origin, toScreen } from "./utils/geometry";
 import { roomId } from "./utils/roomLink.ts";
 import "./App.css";
 
 function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session) => void }) {
-  const { room, viewOnly = false } = session;
+  const { room, viewOnly = false, secret = "" } = session;
   const history = useHistory(session);
   const { board, view, commit, connected, error } = history;
   const locked = !!room && (!connected || viewOnly);
@@ -137,11 +138,12 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
           error={error}
           room={room}
           viewOnly={viewOnly}
+          secret={secret}
           start={async () => {
             if (!history.flush()) return setPanel(null);
             const creatorKey = crypto.randomUUID();
             const room = await roomId(creatorKey);
-            switchTo({ room, seed: board, creatorKey });
+            switchTo({ room, seed: board, creatorKey, secret: newSecret() });
           }}
         />
       )}
@@ -150,9 +152,11 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
 }
 
 function readSession(): Session {
-  const view = location.hash.match(/^#view=([a-f0-9]{64})$/)?.[1];
-  if (view) return { room: view, viewOnly: true };
-  return { room: location.hash.match(/^#room=([a-f0-9-]{36})$/)?.[1] ?? "" };
+  const [, kind, room, secret] =
+    location.hash.match(
+      /^#(room|view)=([a-f0-9-]{36}|[a-f0-9]{64})(?:\.([\w-]{43}))?$/,
+    ) ?? [];
+  return { room: room ?? "", viewOnly: kind === "view", secret };
 }
 
 export default function App() {
@@ -168,7 +172,7 @@ export default function App() {
     history.replaceState(
       null,
       "",
-      location.pathname + location.search + (next.room ? "#room=" + next.room : ""),
+      location.pathname + location.search + (next.room ? "#room=" + next.room + "." + next.secret : ""),
     );
     setSession(next);
   }

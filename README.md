@@ -48,11 +48,11 @@ Open the local URL printed by Vite. The dev server runs the editor and the real 
 - **Interaction** — Pointer events track each gesture. The renderer previews the move and commits one edit on release. Hit testing starts at the topmost shape. Snapping compares the moving box with other edges and centres using a six-screen-pixel threshold.
 - **History** — Each edit records the changes needed to undo it, including the stacking order of deleted shapes. The last 100 actions are available during the session. Text editing uses the browser’s native undo.
 - **Saving** — One personal board lives in this browser’s local storage under `chukki.board.v1`. Closing a tab flushes pending changes. Clearing site data removes the board. Export images before clearing storage or switching devices. Open a live room for concurrent editing.
-- **Collaboration** — A room starts with a copy of the personal board. The server orders edits and confirms them to the sender. Different shapes merge independently. For the same shape, the last edit received wins. Remote edits invalidate conflicting undo entries. Pan, zoom and selection stay private. A dropped connection retries by itself and resends unconfirmed edits. The undo list restarts after a reconnect, because others may have edited meanwhile.
+- **Collaboration** — A room starts with a copy of the personal board. The server orders encrypted edits and confirms them to the sender. It stores one encrypted board and the edits made after it. When that list gets long, an editor's browser replaces it with a fresh encrypted board. Different shapes merge independently. For the same shape, the last edit received wins. Remote edits invalidate conflicting undo entries. Pan, zoom and selection stay private. A dropped connection retries by itself and resends unconfirmed edits. The undo list restarts after a reconnect, because others may have edited meanwhile.
 
 ## Deploy to Cloudflare
 
-One Worker serves the site and the rooms from the same address. Each room is a Durable Object, which holds one board and its connections. The setup lives in [cloudflare.config.ts](cloudflare.config.ts).
+One Worker serves the site and the rooms from the same address. Each room is a Durable Object, which holds one encrypted board and its connections. The setup lives in [cloudflare.config.ts](cloudflare.config.ts).
 
 ```sh
 npx cf auth login
@@ -63,13 +63,14 @@ The command builds the app, uploads it and prints the public URL. It works on th
 
 ## Privacy and security
 
-- Personal boards stay in the browser. Starting a room copies the whole board to Cloudflare.
+- Personal boards stay in the browser. Starting a room sends an encrypted copy of the whole board to Cloudflare.
 - Each room has two links. The edit link lets people draw and erase. The view-only link lets them watch, and the server refuses their edits. There are no accounts, so give the edit link only to people you trust.
 - The view-only ID is a one-way SHA-256 hash of the edit ID, so viewers cannot work out the edit link.
 - Starting a room needs a secret key that stays out of the links, so an expired link cannot be used to open a new room.
 - The room ID sits after the `#` in the link, so it is not sent when the page loads. It is part of the WebSocket address, so request logging is switched off in the config.
-- A room is deleted about 30 minutes after the last person leaves. Rooms are not end-to-end encrypted.
-- The server validates every edit and accepts browser connections only from its own site.
+- A room is deleted about 30 minutes after the last person leaves.
+- Rooms are end-to-end encrypted with AES-256-GCM. The secret is the last part of both links, after the `#`, and the app never sends it to the server. The server can still see IP addresses, room IDs, message sizes, times and how many people are connected. Visitors also have to trust the app code that the site serves.
+- The server enforces view-only links, size limits and rate limits, and accepts browser connections only from its own site. It cannot read edits, so each browser validates them and skips any that break the rules.
 - Limits: 20 editors and 20 viewers per room, about 10 new rooms per visitor per minute, 4 MiB per board, 10,000 shapes, bursts of 120 messages per person, and about 30 new connections per visitor per minute.
 - [Security headers](public/_headers) block outside scripts and stop other sites from embedding the app.
 
@@ -79,7 +80,7 @@ The command builds the app, uploads it and prints the public URL. It works on th
 | --- | --- |
 | `npm test` | Node tests for geometry, gestures, history, saved data, paths, SVG output and real WebSocket clients against the local Cloudflare runtime |
 | `npm run lint` | ESLint and React Hooks rules |
-| `npm run test:e2e` | Type-check the Playwright suite and run 16 Chromium tests against the local dev server |
+| `npm run test:e2e` | Type-check the Playwright suite and run 18 Chromium tests against the local dev server |
 | `npm run test:preview` | Build the site and test saving, exporting, sharing and the security policy in Chromium |
 | `npm run build` | TypeScript checks and a production build |
 | `npm run preview` | Local preview of the latest build |
@@ -109,6 +110,7 @@ The benchmark uses 1,000 unchanged strokes with 48 points each. It warms both pa
 | [useHistory](src/hooks/useHistory.ts) | Undo, redo, persistence and room synchronisation |
 | [Geometry](src/utils/geometry.ts) and [snapping](src/utils/snapping.ts) | Hit testing, transforms and alignment |
 | [Rendering](src/utils/renderBoard.ts) and [export](src/utils/exportBoard.ts) | Visible drawing and image generation |
+| [Encryption](src/utils/encryption.ts) and [room links](src/utils/roomLink.ts) | Encrypting room data, edit IDs and view-only IDs |
 | [Worker](worker/index.ts) | Request checks and routing to rooms |
 | [Room](worker/room.ts) | WebSocket connections, stored boards and room lifecycle |
 

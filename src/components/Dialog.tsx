@@ -25,6 +25,7 @@ type Props = {
   clear: () => void;
   room: string;
   viewOnly: boolean;
+  secret: string;
   connected: boolean;
   error: string;
 };
@@ -36,6 +37,7 @@ export function Dialog({
   start,
   room,
   viewOnly,
+  secret,
   connected,
   error,
 }: Props) {
@@ -53,12 +55,12 @@ export function Dialog({
     let active = true;
     const base = location.href.split("#")[0] + "#view=";
     Promise.resolve(viewOnly ? room : viewId(room)).then((id) => {
-      if (active) setViewLink(base + id);
+      if (active) setViewLink(base + id + "." + secret);
     });
     return () => {
       active = false;
     };
-  }, [room, viewOnly]);
+  }, [room, viewOnly, secret]);
 
   async function copy(field: HTMLInputElement | null) {
     if (!field) return;

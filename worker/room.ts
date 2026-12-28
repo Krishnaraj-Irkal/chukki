@@ -1,10 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
-import { applyPatch, isBoard, isPatch } from "../src/utils/board.ts";
-import type { Board } from "../src/types/canvas.ts";
 import { roomId } from "../src/utils/roomLink.ts";
 
-const LIMIT = 4 * 1024 * 1024;
+// The server cannot read boards or edits. It stores them scrambled, keeps
+// them in order and decides who may send them. Browsers check the contents.
+
+const LIMIT = 6 * 1024 * 1024; // A 4 MiB board, scrambled and sent as text.
+const ROOM_LIMIT = 2 * LIMIT;
 const CHUNK = 1024 * 1024; // One stored value can hold at most 2 MB.
+const TIDY_COUNT = 200; // Ask for a fresh board after this many edits...
+const TIDY_SIZE = 512 * 1024; // ...or this much data.
+const TIDY_WAIT = 5000;
 const ROOM_TTL = 30 * 60 * 1000;
 const SILENT = 3 * 60 * 1000;
 const MAX_PEOPLE = 20;
@@ -20,15 +25,20 @@ type Member = {
   visitor?: string;
   room?: string;
 };
-
-type Join = { type?: string; seed?: unknown; key?: unknown };
+type Message = { type?: string; data?: unknown; key?: unknown; seq?: unknown };
+/** What is stored: one board, then every edit made after it. */
+type Log = { seq: number; board: number; edits: number; count: number };
+type Row = { seq: number; board: number; data: string };
 
 const details = (ws: WebSocket) =>
   (ws.deserializeAttachment() ?? { viewer: true }) as Member;
+const isSealed = (data: unknown): data is string =>
+  typeof data === "string" && /^[A-Za-z0-9+/]{38,}={0,2}$/.test(data);
 
 /** One live room. Cloudflare runs exactly one of these for each room ID. */
 export class Room extends DurableObject<Env> {
-  private board?: Board;
+  private log?: Log;
+  private asked?: { ws: WebSocket; seq: number; at: number };
   private budgets = new WeakMap<WebSocket, { left: number; at: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -37,7 +47,7 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
-    ctx.blockConcurrencyWhile(() => this.load());
+    this.load();
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -64,26 +74,36 @@ export class Room extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (typeof raw !== "string") return ws.close(1008, "Invalid message");
     if (raw.length > LIMIT) return ws.close(1009, "Message is too large");
-    if (!this.spend(ws, raw.length))
+    // A board the room asked for is free. Anything else uses up the limit.
+    const answer =
+      this.asked?.ws === ws && raw.startsWith('{"type":"tidy"')
+        ? this.asked
+        : undefined;
+    if (!answer && !this.spend(ws, raw.length))
       return ws.close(1008, "Too many edits at once");
 
-    let message;
+    let message: Message;
     try {
       message = JSON.parse(raw);
     } catch {
       return ws.close(1008, "Invalid message");
     }
     if (!details(ws).joinedAt) return this.join(ws, message);
-
     if (details(ws).viewer) return ws.close(1008, "This link is view only");
-    if (!this.board || message?.type !== "edit" || !isPatch(message.patch))
+    if (!this.log || !isSealed(message?.data))
       return ws.close(1008, "Invalid edit");
-    const board = applyPatch(this.board, message.patch);
-    if (!this.save(board)) return ws.close(1009, "Room is full");
 
-    const edit = JSON.stringify({ type: "edit", patch: message.patch });
-    for (const peer of this.members())
-      peer.send(peer === ws ? '{"type":"ack"}' : edit);
+    if (message.type === "tidy") {
+      // Late or unexpected answers are ignored.
+      if (!answer || message.seq !== answer.seq) return;
+      this.asked = undefined;
+      this.replace(answer.seq, message.data);
+    } else if (message.type === "edit") {
+      if (!this.append(message.data)) return ws.close(1009, "Room is full");
+      const ack = JSON.stringify({ type: "ack", tidy: this.askToTidy(ws) });
+      const edit = JSON.stringify({ type: "edit", data: message.data });
+      for (const peer of this.members()) peer.send(peer === ws ? ack : edit);
+    } else ws.close(1008, "Invalid edit");
   }
 
   async webSocketClose(ws: WebSocket) {
@@ -105,29 +125,32 @@ export class Room extends DurableObject<Env> {
       ws.close(1001, "Connection timed out");
     }
     if (wasEmpty) {
-      this.board = undefined;
+      this.log = undefined;
       await this.ctx.storage.deleteAll();
     } else await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
   }
 
-  private async join(ws: WebSocket, message: Join) {
+  private async join(ws: WebSocket, message: Message) {
     if (message?.type !== "join") return ws.close(1008, "Join first");
-    const { viewer, room } = details(ws);
-    const seed = viewer ? undefined : message.seed;
-    if (!this.board) {
+    const { viewer, room, visitor } = details(ws);
+    const { data, key } = message;
+    if (!this.log) {
       // The link alone cannot start a room, so an expired link stays expired.
-      const { key: secret } = message;
       const creator =
-        typeof secret === "string" &&
-        secret.length <= 64 &&
-        (await roomId(secret)) === room;
-      if (!creator || !isBoard(seed))
+        !viewer &&
+        typeof key === "string" &&
+        key.length <= 64 &&
+        (await roomId(key)) === room;
+      if (!creator || !isSealed(data))
         return ws.close(1008, "Room expired or not found");
-      const key = details(ws).visitor ?? "local";
-      const { success } = await this.env.CREATE_LIMIT.limit({ key });
+      const { success } = await this.env.CREATE_LIMIT.limit({
+        key: visitor ?? "local",
+      });
       if (!success)
         return ws.close(1008, "Too many new rooms. Try again in a minute.");
       if (ws.readyState !== WebSocket.OPEN) return;
+      // Checked again, because the creator may have connected twice.
+      if (!this.log) this.start(data);
     }
     const members = this.members();
     // Counted separately, so viewers cannot take the places of editors.
@@ -135,11 +158,8 @@ export class Room extends DurableObject<Env> {
       members.filter((m) => details(m).viewer === viewer).length >= MAX_PEOPLE
     )
       return ws.close(1008, "This room has too many people");
-    // Checked again, because someone else may have created the room meanwhile.
-    if (!this.board && !(isBoard(seed) && this.save(seed)))
-      return ws.close(1009, "Board is too large");
     ws.serializeAttachment({ viewer, joinedAt: Date.now() } satisfies Member);
-    ws.send(JSON.stringify({ type: "board", board: this.board }));
+    ws.send(JSON.stringify({ type: "board", ...this.read() }));
     this.announce();
     if (!members.length) await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
   }
@@ -176,28 +196,85 @@ export class Room extends DurableObject<Env> {
     return left >= 0;
   }
 
-  private async load() {
-    const count = await this.ctx.storage.get<number>("chunks");
-    if (!count) return;
-    const keys = Array.from({ length: count }, (_, i) => "board" + i);
-    const chunks = await this.ctx.storage.get<Uint8Array>(keys);
-    const parts = keys.map((key) => chunks.get(key)!);
-    this.board = JSON.parse(await new Blob(parts).text());
+  /** Picks up where the room left off after it has been asleep. */
+  private load() {
+    const { sql } = this.ctx.storage;
+    const table = sql.exec(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'log'",
+    );
+    if (!table.toArray().length) return;
+    this.log = sql
+      .exec<Log>(
+        `SELECT MAX(seq) AS seq,
+          SUM(CASE WHEN board = 1 THEN LENGTH(data) ELSE 0 END) AS board,
+          SUM(CASE WHEN board = 0 THEN LENGTH(data) ELSE 0 END) AS edits,
+          COUNT(DISTINCT CASE WHEN board = 0 THEN seq END) AS count
+        FROM log`,
+      )
+      .one();
   }
 
-  /** Returns false, and changes nothing, when the board is too large. */
-  private save(board: Board) {
-    const bytes = new TextEncoder().encode(JSON.stringify(board));
-    if (board.shapes.length > 10000 || bytes.length > LIMIT - 1024)
-      return false;
-    const entries: Record<string, number | Uint8Array> = {
-      chunks: Math.ceil(bytes.length / CHUNK),
-    };
-    for (let i = 0; i * CHUNK < bytes.length; i++)
-      entries["board" + i] = bytes.slice(i * CHUNK, (i + 1) * CHUNK);
-    // Cloudflare holds outgoing messages until this write is safely stored.
-    void this.ctx.storage.put(entries);
-    this.board = board;
+  private start(data: string) {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        `CREATE TABLE log (seq INTEGER, part INTEGER, board INTEGER, data TEXT,
+          PRIMARY KEY (seq, part)) WITHOUT ROWID`,
+      );
+      this.write(0, true, data);
+    });
+    this.log = { seq: 0, board: data.length, edits: 0, count: 0 };
+  }
+
+  // Cloudflare holds outgoing messages until writes are safely stored.
+  private write(seq: number, board: boolean, data: string) {
+    for (let part = 0; part * CHUNK < data.length; part++)
+      this.ctx.storage.sql.exec(
+        "INSERT INTO log VALUES (?, ?, ?, ?)",
+        seq,
+        part,
+        board ? 1 : 0,
+        data.slice(part * CHUNK, (part + 1) * CHUNK),
+      );
+  }
+
+  private append(data: string) {
+    const log = this.log!;
+    if (log.board + log.edits + data.length > ROOM_LIMIT) return false;
+    this.ctx.storage.transactionSync(() => this.write(log.seq + 1, false, data));
+    log.seq++;
+    log.count++;
+    log.edits += data.length;
     return true;
+  }
+
+  /** Returns the edit number that the sender's fresh board should include. */
+  private askToTidy(ws: WebSocket) {
+    const { seq, board, edits, count } = this.log!;
+    if (count < TIDY_COUNT && edits < Math.max(TIDY_SIZE, board)) return;
+    if (this.asked && Date.now() - this.asked.at < TIDY_WAIT) return;
+    this.asked = { ws, seq, at: Date.now() };
+    return seq;
+  }
+
+  /** Swaps the old board and the edits up to `seq` for one fresh board. */
+  private replace(seq: number, data: string) {
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM log WHERE seq <= ?", seq);
+      this.write(seq, true, data);
+    });
+    this.load();
+  }
+
+  private read() {
+    const rows = this.ctx.storage.sql.exec<Row>(
+      "SELECT seq, board, data FROM log ORDER BY seq, part",
+    );
+    let board = "";
+    const edits = new Map<number, string>();
+    for (const row of rows) {
+      if (row.board) board += row.data;
+      else edits.set(row.seq, (edits.get(row.seq) ?? "") + row.data);
+    }
+    return { board, edits: [...edits.values()] };
   }
 }
