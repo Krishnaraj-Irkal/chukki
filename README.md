@@ -59,7 +59,7 @@ npx cf auth login
 npm run deploy
 ```
 
-The command builds the app, uploads it and prints the public URL. It works on the Workers Free plan. When a free daily limit is reached, live rooms stop until midnight UTC. Solo drawing keeps working.
+The command builds the app, uploads it and prints the public URL. It works on the Workers Free plan. When a free daily limit is reached, live rooms stop until midnight UTC and visitors see a message with the restart time in their own time zone. Solo drawing keeps working. The rate limits slow abuse down, but an attacker with many IP addresses can still use up a day's limit.
 
 ## Privacy and security
 
@@ -70,8 +70,9 @@ The command builds the app, uploads it and prints the public URL. It works on th
 - The room ID sits after the `#` in the link, so it is not sent when the page loads. It is part of the WebSocket address, so request logging is switched off in the config.
 - A room is deleted about 30 minutes after the last person leaves.
 - Rooms are end-to-end encrypted with AES-256-GCM. The secret is the last part of both links, after the `#`, and the app never sends it to the server. The server can still see IP addresses, room IDs, message sizes, times and how many people are connected. Visitors also have to trust the app code that the site serves.
+- Visitor IP addresses are used only for rate limits. A room keeps one while its visitor is connected. An IPv6 /64 block counts as one visitor.
 - The server enforces view-only links, size limits and rate limits, and accepts browser connections only from its own site. It cannot read edits, so each browser validates them and skips any that break the rules.
-- Limits: 20 editors and 20 viewers per room, about 10 new rooms per visitor per minute, 4 MiB per board, 10,000 shapes, bursts of 120 messages per person, and about 30 new connections per visitor per minute.
+- Limits: 20 editors and 20 viewers per room, about 5 new rooms and 600 edits per visitor per minute, 4 MiB per board, 10,000 shapes, bursts of 300 messages per person, and about 30 new connections per visitor per minute.
 - [Security headers](public/_headers) block outside scripts and stop other sites from embedding the app.
 
 ## Verification
@@ -80,7 +81,7 @@ The command builds the app, uploads it and prints the public URL. It works on th
 | --- | --- |
 | `npm test` | Node tests for geometry, gestures, history, saved data, paths, SVG output and real WebSocket clients against the local Cloudflare runtime |
 | `npm run lint` | ESLint and React Hooks rules |
-| `npm run test:e2e` | Type-check the Playwright suite and run 18 Chromium tests against the local dev server |
+| `npm run test:e2e` | Type-check the Playwright suite and run 19 Chromium tests against the local dev server |
 | `npm run test:preview` | Build the site and test saving, exporting, sharing and the security policy in Chromium |
 | `npm run build` | TypeScript checks and a production build |
 | `npm run preview` | Local preview of the latest build |

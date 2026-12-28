@@ -34,6 +34,14 @@ function restore(room: string, secret?: string) {
     : "This link is incomplete. Ask for a new one.";
   return { board: emptyBoard(), view: origin, error };
 }
+/** Midnight UTC, when Cloudflare's free limits restart, in local time. */
+function resetTime() {
+  return new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export type Session = {
   room: string;
   viewOnly?: boolean;
@@ -227,10 +235,18 @@ export function useHistory({
       drop();
       setConnected(false);
       // 1008 and 1009 mean the room refused us, so trying again will not help.
-      if (code === 1008 || code === 1009) {
+      if (code === 4001) {
+        setError(
+          `Live rooms are paused until ${resetTime()} because today's free limit is used up. You can still export this board.`,
+        );
+      } else if (code === 1008 || code === 1009) {
         setError(reason || "The room closed this connection.");
       } else if (failures >= 6) {
-        setError("Connection lost. Rejoin or export your copy.");
+        setError(
+          joined
+            ? "Connection lost. Rejoin or export your copy."
+            : `Could not reach the room. Check your internet, or try again after ${resetTime()}, when the free daily limit restarts.`,
+        );
       } else {
         setError("Connection lost. Reconnecting...");
         retry = window.setTimeout(connect, 1000 * 2 ** failures++);
