@@ -9,6 +9,7 @@ import { useHistory, type Session } from "./hooks/useHistory";
 import { lineHeight, textFont } from "./utils/createElement";
 import { example } from "./utils/example";
 import { origin, toScreen } from "./utils/geometry";
+import { roomId } from "./utils/roomLink.ts";
 import "./App.css";
 
 function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session) => void }) {
@@ -136,9 +137,11 @@ function Editor({ session, switchTo }: { session: Session; switchTo: (s: Session
           error={error}
           room={room}
           viewOnly={viewOnly}
-          start={() => {
-            if (history.flush()) switchTo({ room: crypto.randomUUID(), seed: board });
-            else setPanel(null);
+          start={async () => {
+            if (!history.flush()) return setPanel(null);
+            const creatorKey = crypto.randomUUID();
+            const room = await roomId(creatorKey);
+            switchTo({ room, seed: board, creatorKey });
           }}
         />
       )}

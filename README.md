@@ -66,6 +66,7 @@ The command builds the app, uploads it and prints the public URL. It works on th
 - Personal boards stay in the browser. Starting a room copies the whole board to Cloudflare.
 - Each room has two links. The edit link lets people draw and erase. The view-only link lets them watch, and the server refuses their edits. There are no accounts, so give the edit link only to people you trust.
 - The view-only ID is a one-way SHA-256 hash of the edit ID, so viewers cannot work out the edit link.
+- Starting a room needs a secret key that stays out of the links, so an expired link cannot be used to open a new room.
 - The room ID sits after the `#` in the link, so it is not sent when the page loads. It is part of the WebSocket address, so request logging is switched off in the config.
 - A room is deleted about 30 minutes after the last person leaves. Rooms are not end-to-end encrypted.
 - The server validates every edit and accepts browser connections only from its own site.

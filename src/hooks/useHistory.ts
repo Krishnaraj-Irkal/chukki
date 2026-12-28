@@ -27,9 +27,15 @@ function restore(room: string) {
   }
   return { board: emptyBoard(), view: origin, error: "" };
 }
-export type Session = { room: string; viewOnly?: boolean; seed?: Board };
+export type Session = {
+  room: string;
+  viewOnly?: boolean;
+  seed?: Board;
+  /** Proves that this browser created the room. Never part of a link. */
+  creatorKey?: string;
+};
 
-export function useHistory({ room, viewOnly, seed }: Session) {
+export function useHistory({ room, viewOnly, seed, creatorKey }: Session) {
   const [initial] = useState(() => restore(room));
   const [board, setBoard] = useState(initial.board);
   const [view, setView] = useState(initial.view);
@@ -104,7 +110,9 @@ export function useHistory({ room, viewOnly, seed }: Session) {
       // Only the first join may create the room.
       ws.onopen = () =>
         ws.send(
-          JSON.stringify({ type: "join", seed: joined ? undefined : seed }),
+          JSON.stringify(
+            joined ? { type: "join" } : { type: "join", seed, key: creatorKey },
+          ),
         );
       ws.onmessage = (event) => {
         heard = Date.now();
@@ -175,7 +183,7 @@ export function useHistory({ room, viewOnly, seed }: Session) {
       clearTimeout(retry);
       drop();
     };
-  }, [room, viewOnly, seed]);
+  }, [room, viewOnly, seed, creatorKey]);
 
   function commit(patch: Patch, mode: "edit" | "undo" | "redo" = "edit") {
     if (viewOnly) return;

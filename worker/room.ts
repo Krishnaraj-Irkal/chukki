@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { applyPatch, isBoard, isPatch } from "../src/utils/board.ts";
 import type { Board } from "../src/types/canvas.ts";
+import { roomId } from "../src/utils/roomLink.ts";
 
 const LIMIT = 4 * 1024 * 1024;
 const CHUNK = 1024 * 1024; // One stored value can hold at most 2 MB.
@@ -17,7 +18,10 @@ type Member = {
   joinedAt?: number;
   openedAt?: number;
   visitor?: string;
+  room?: string;
 };
+
+type Join = { type?: string; seed?: unknown; key?: unknown };
 
 const details = (ws: WebSocket) =>
   (ws.deserializeAttachment() ?? { viewer: true }) as Member;
@@ -46,9 +50,11 @@ export class Room extends DurableObject<Env> {
       waiting.shift()!.close(1013, "Took too long to join");
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
+    // index.ts has already checked that the path is one of the two link types.
+    const path = new URL(request.url).pathname;
     server.serializeAttachment({
-      // index.ts has already checked that the path is one of the two link types.
-      viewer: new URL(request.url).pathname.startsWith("/chukki-live/view/"),
+      viewer: path.startsWith("/chukki-live/view/"),
+      room: path.split("/").pop(),
       openedAt: Date.now(),
       visitor: request.headers.get("CF-Connecting-IP") ?? "local",
     } satisfies Member);
@@ -58,7 +64,8 @@ export class Room extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (typeof raw !== "string") return ws.close(1008, "Invalid message");
     if (raw.length > LIMIT) return ws.close(1009, "Message is too large");
-    if (!this.spend(ws, raw.length)) return ws.close(1008, "Too many edits at once");
+    if (!this.spend(ws, raw.length))
+      return ws.close(1008, "Too many edits at once");
 
     let message;
     try {
@@ -103,12 +110,19 @@ export class Room extends DurableObject<Env> {
     } else await this.ctx.storage.setAlarm(Date.now() + ROOM_TTL);
   }
 
-  private async join(ws: WebSocket, message: { type?: string; seed?: unknown }) {
+  private async join(ws: WebSocket, message: Join) {
     if (message?.type !== "join") return ws.close(1008, "Join first");
-    const { viewer } = details(ws);
+    const { viewer, room } = details(ws);
     const seed = viewer ? undefined : message.seed;
     if (!this.board) {
-      if (!isBoard(seed)) return ws.close(1008, "Room expired or not found");
+      // The link alone cannot start a room, so an expired link stays expired.
+      const { key: secret } = message;
+      const creator =
+        typeof secret === "string" &&
+        secret.length <= 64 &&
+        (await roomId(secret)) === room;
+      if (!creator || !isBoard(seed))
+        return ws.close(1008, "Room expired or not found");
       const key = details(ws).visitor ?? "local";
       const { success } = await this.env.CREATE_LIMIT.limit({ key });
       if (!success)
@@ -117,7 +131,9 @@ export class Room extends DurableObject<Env> {
     }
     const members = this.members();
     // Counted separately, so viewers cannot take the places of editors.
-    if (members.filter((m) => details(m).viewer === viewer).length >= MAX_PEOPLE)
+    if (
+      members.filter((m) => details(m).viewer === viewer).length >= MAX_PEOPLE
+    )
       return ws.close(1008, "This room has too many people");
     // Checked again, because someone else may have created the room meanwhile.
     if (!this.board && !(isBoard(seed) && this.save(seed)))
@@ -140,8 +156,7 @@ export class Room extends DurableObject<Env> {
     return this.ctx
       .getWebSockets()
       .filter(
-        (ws) =>
-          ws.readyState === WebSocket.OPEN && !!details(ws).joinedAt,
+        (ws) => ws.readyState === WebSocket.OPEN && !!details(ws).joinedAt,
       );
   }
 

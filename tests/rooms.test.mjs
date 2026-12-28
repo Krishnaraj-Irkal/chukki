@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "vite";
 import { WebSocket } from "ws";
-import { viewId } from "../src/utils/roomLink.ts";
+import { roomId, viewId } from "../src/utils/roomLink.ts";
 
 const seed = { title: "room", shapes: [] };
 const options = { timeout: 15000 };
@@ -15,6 +15,13 @@ const dot = (id, x = 3) => ({
   color: "#339922",
 });
 const clients = [];
+const keys = new Map();
+async function newRoom() {
+  const key = crypto.randomUUID();
+  const room = await roomId(key);
+  keys.set(room, key);
+  return room;
+}
 let server, host;
 
 before(async () => {
@@ -59,12 +66,12 @@ async function join(id, initial) {
   const closed = once(ws, "close").then(([code, why]) => [code, String(why)]);
   await once(ws, "open");
   const send = (message) => ws.send(JSON.stringify(message));
-  send({ type: "join", seed: initial });
+  send({ type: "join", seed: initial, key: keys.get(id) });
   return { ws, take, send, closed };
 }
 
 test("clients exchange edits and late joiners get the same board", options, async () => {
-  const room = crypto.randomUUID();
+  const room = await newRoom();
   const a = await join(room, seed);
   assert.deepEqual((await a.take("board")).board, seed);
   const b = await join(room);
@@ -85,7 +92,7 @@ test("clients exchange edits and late joiners get the same board", options, asyn
 });
 
 test("a room keeps its board after everyone disconnects", options, async () => {
-  const room = crypto.randomUUID();
+  const room = await newRoom();
   const a = await join(room, seed);
   await a.take("board");
   a.send({ type: "edit", patch: { put: [dot("kept")], remove: [] } });
@@ -100,13 +107,13 @@ test("a room keeps its board after everyone disconnects", options, async () => {
 test("a board larger than one storage value can be shared", options, async () => {
   const points = Array.from({ length: 40000 }, (_, i) => ({ x: i + 0.25, y: i }));
   const big = { title: "Büro ✏️", shapes: ["a", "b"].map((id) => ({ ...dot(id), points })) };
-  const room = crypto.randomUUID();
+  const room = await newRoom();
   const a = await join(room, big);
   assert.deepEqual((await a.take("board")).board, big);
 });
 
 test("invalid edits close the sender and leave the room unchanged", options, async () => {
-  const room = crypto.randomUUID();
+  const room = await newRoom();
   const a = await join(room, seed);
   await a.take("board");
   a.send({ type: "edit", patch: { put: [{ id: 123 }], remove: [] } });
@@ -131,7 +138,7 @@ test("other websites and malformed room IDs are refused", options, async () => {
 });
 
 test("heartbeats are answered and a flood is cut off", options, async () => {
-  const a = await join(crypto.randomUUID(), seed);
+  const a = await join(await newRoom(), seed);
   await a.take("board");
   a.ws.send("ping");
   await a.take("pong");
@@ -141,7 +148,7 @@ test("heartbeats are answered and a flood is cut off", options, async () => {
 });
 
 test("silent connections cannot lock people out of a room", options, async () => {
-  const room = crypto.randomUUID();
+  const room = await newRoom();
   const a = await join(room, seed);
   await a.take("board");
   const silent = [];
@@ -157,7 +164,7 @@ test("silent connections cannot lock people out of a room", options, async () =>
 });
 
 test("very large edits use up the limit faster", options, async () => {
-  const a = await join(crypto.randomUUID(), seed);
+  const a = await join(await newRoom(), seed);
   await a.take("board");
   const points = Array.from({ length: 45000 }, (_, i) => ({ x: i + 0.123456, y: i }));
   const patch = { put: [{ ...dot("big"), points }], remove: [] };
@@ -168,9 +175,10 @@ test("very large edits use up the limit faster", options, async () => {
 test("one visitor cannot create rooms without limit", options, async () => {
   const reasons = [];
   for (let i = 0; i < 15; i++) {
-    const ws = open(crypto.randomUUID(), undefined, "10.0.2.1");
+    const room = await newRoom();
+    const ws = open(room, undefined, "10.0.2.1");
     await once(ws, "open");
-    ws.send(JSON.stringify({ type: "join", seed }));
+    ws.send(JSON.stringify({ type: "join", seed, key: keys.get(room) }));
     const reply = await Promise.race([
       once(ws, "message").then(() => "joined"),
       once(ws, "close").then(([, why]) => String(why)),
@@ -182,7 +190,7 @@ test("one visitor cannot create rooms without limit", options, async () => {
 });
 
 test("a view-only link shows live edits but cannot change the board", options, async () => {
-  const room = crypto.randomUUID();
+  const room = await newRoom();
   const view = "view/" + (await viewId(room));
   const early = await join(view, seed);
   assert.deepEqual(await early.closed, [1008, "Room expired or not found"]);
@@ -199,4 +207,20 @@ test("a view-only link shows live edits but cannot change the board", options, a
   assert.deepEqual(await viewer.closed, [1008, "This link is view only"]);
   const later = await join(room);
   assert.equal((await later.take("board")).board.shapes[0].id, "live");
+});
+
+test("a link cannot start a room without its creator's key", options, async () => {
+  const room = await newRoom();
+  const key = keys.get(room);
+  for (const wrong of [undefined, room, crypto.randomUUID(), 5, "x".repeat(100)]) {
+    keys.set(room, wrong);
+    const visitor = await join(room, seed);
+    assert.deepEqual(await visitor.closed, [1008, "Room expired or not found"]);
+  }
+  keys.set(room, key);
+  const creator = await join(room, seed);
+  assert.deepEqual((await creator.take("board")).board, seed);
+  keys.delete(room);
+  const friend = await join(room);
+  assert.deepEqual((await friend.take("board")).board, seed);
 });
